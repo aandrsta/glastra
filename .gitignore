@@ -1,0 +1,16 @@
+design/studio/node_modules/
+.riset/
+GlassOS-Astra-visual-*.zip
+/.gradle/
+/.kotlin/
+/.idea/
+**/build/
+local.properties
+signing.properties
+*.p12
+*.jks
+/.signing/
+/release/
+/.agent/
+Catatan-**.md
+README.md

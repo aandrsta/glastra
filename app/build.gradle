@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'com.dimsseung.glasstra'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.dimsseung.glasstra'
+        minSdk 33
+        targetSdk 36
+        versionCode 13
+        versionName '0.3.7'
+    }
+    buildFeatures { compose true }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    testOptions.unitTests.includeAndroidResources = true
+    testOptions.unitTests.all {
+        maxHeapSize = '2g'
+        systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    }
+    if (rootProject.file('signing.properties').exists()) {
+        def key = new Properties()
+        rootProject.file('signing.properties').withInputStream { key.load(it) }
+        signingConfigs {
+            personal {
+                storeFile rootProject.file(key.storeFile)
+                storePassword key.password
+                keyAlias 'astra'
+                keyPassword key.password
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.personal
+    }
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.10.01')
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}
