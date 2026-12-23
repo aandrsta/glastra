@@ -198,7 +198,7 @@ function settings(page,day){
  }
  row(1815,'Wallpaper','Selat')
  block(c,()=>{c.clip(shape(651,1771,75,88,26));c.drawImage(day.canvas,0,1152,1080,1080,651,1771,75,88)})
- row(1965,'Paket ikon','GlassOS')
+ row(1965,'Paket ikon','Glastra')
  txt(c,'Mode hemat',137,2130,43,510,'white','left')
  rect(c,789,2073,150,85,'#ffffff48',43)
  block(c,()=>{shadow(c,'#00000040',6,3);circle(c,832,2115,36,'white')})
@@ -222,8 +222,8 @@ async function board(){
  const labels=['Beranda','Gelap','Bening','Pencarian','Pustaka Aplikasi','Folder','Kustomisasi']
  const gx=63
  function note(str,y,size,col='#f6f8ff',w=500){txt(v,str,gx,y,size,w,col,'left')}
- note('ASTRA     /     01',125,24,'#89d6f6',660)
- note('GlassOS',260,88,'#f5f8ff',650)
+ note('DESAIN     /     01',125,24,'#89d6f6',660)
+ note('Glastra',260,88,'#f5f8ff',650)
  note('Tinjauan visual',321,39,'#a9b9d1',450)
  line(v,gx,392,418,392,'#344154',2)
  note('Galaxy A15 4G',457,32)

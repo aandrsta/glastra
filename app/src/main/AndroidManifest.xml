@@ -17,7 +17,7 @@
         <intent><action android:name="com.novalauncher.THEME"/></intent>
         <intent><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent>
     </queries>
-    <application android:label="GlassOS Astra" android:icon="@drawable/astra" android:theme="@style/AppTheme"
+    <application android:label="Glastra" android:icon="@drawable/glastra" android:theme="@style/AppTheme"
         android:dataExtractionRules="@xml/no_backup" android:allowBackup="false" android:supportsRtl="true" android:usesCleartextTraffic="false">
         <service android:name=".GlobalBarService" android:exported="false"
             android:foregroundServiceType="specialUse">

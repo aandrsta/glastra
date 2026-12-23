@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace 'com.dimsseung.glasstra'
+    namespace 'com.dimsseung.glastra'
     compileSdk 36
     defaultConfig {
-        applicationId 'com.dimsseung.glasstra'
+        applicationId 'com.dimsseung.glastra'
         minSdk 33
         targetSdk 36
-        versionCode 19
+        versionCode 20
         versionName '1.0.0'
     }
     buildFeatures { compose true }
@@ -37,7 +37,7 @@ android {
             personal {
                 storeFile rootProject.file(key.storeFile)
                 storePassword key.password
-                keyAlias 'astra'
+                keyAlias key.keyAlias
                 keyPassword key.password
             }
         }

@@ -1,4 +1,4 @@
-# GlassOS · Sistem desain 01
+# Glastra · Sistem desain 01
 
 > Dokumen ini mencatat keputusan desain sebelum implementasi. Status rilis dan bukti uji terbaru ada di [laporan](../Laporan.md).
 
@@ -6,23 +6,23 @@
 
 **Usulan visual untuk Galaxy A15 4G · SM-A155F · Android 16 / One UI 8**
 
-Tahap persetujuan visual. Semua ukuran di bawah memakai piksel pada kanvas acuan 1080 × 2340 potret, kecuali jika ditandai lain. Angka ini merupakan pilihan desain GlassOS. Ukuran sentuh, inset asli, animasi, dan kecepatan perlu diverifikasi di Android sesudah desain disetujui.
+Tahap persetujuan visual. Semua ukuran di bawah memakai piksel pada kanvas acuan 1080 × 2340 potret, kecuali jika ditandai lain. Angka ini merupakan pilihan desain Glastra. Ukuran sentuh, inset asli, animasi, dan kecepatan perlu diverifikasi di Android sesudah desain disetujui.
 
 ## 1 · Dari referensi ke layar A15
 
-| Yang diteliti | Yang terlihat dan keputusan untuk GlassOS |
+| Yang diteliti | Yang terlihat dan keputusan untuk Glastra |
 |---|---|
-| [Tiga layar Apple, Juni 2025](https://www.apple.com/newsroom/2025/06/apple-elevates-the-iphone-experience-with-ios-26/) · [gambar asli](https://www.apple.com/newsroom/images/2025/06/apple-elevates-the-iphone-experience-with-ios-26/article/Apple-WWDC25-iOS-26-Home-Screen-customization-250609_big.jpg.large.jpg) | Ikon penuh warna, gelap dan transparan mempertahankan siluet yang sama. Dock berisi empat ikon tanpa nama. GlassOS mempertahankan posisi saat berganti tema dan mengosongkan area widget bawaan. |
+| [Tiga layar Apple, Juni 2025](https://www.apple.com/newsroom/2025/06/apple-elevates-the-iphone-experience-with-ios-26/) · [gambar asli](https://www.apple.com/newsroom/images/2025/06/apple-elevates-the-iphone-experience-with-ios-26/article/Apple-WWDC25-iOS-26-Home-Screen-customization-250609_big.jpg.large.jpg) | Ikon penuh warna, gelap dan transparan mempertahankan siluet yang sama. Dock berisi empat ikon tanpa nama. Glastra mempertahankan posisi saat berganti tema dan mengosongkan area widget bawaan. |
 | [O2 · iPhone 15 Pro, iOS 26](https://www.o2.co.uk/help/phones-sims-and-devices/apple/iphone-15-pro-ios-26/setup-and-first-use/personalise-your-phone-s-home-screen) · [tangkapan layar yang diukur](https://cdn.sp-selfservice.com/ml/030726-f-c586c9fc-d7f2-434e-be94-3818246f8b30.png?height=1356&width=626) | Empat kolom, label putih satu baris, pencarian kecil di atas dock. Acuan numerik di bawah berasal dari pembacaan batas visual gambar ini. |
 | [Apple · tampilan ikon](https://support.apple.com/guide/iphone/customize-apps-and-widgets-on-the-home-screen-iph385473442/26/ios/26) · [sesi ikon WWDC25](https://developer.apple.com/videos/play/wwdc2025/220/) | Pratinjau berbagi motif. Cahaya di lapisan depan membantu membedakan bentuk. Gunakan satu contoh Cuaca di empat pilihan pada lembar bawah. |
 | [Meet Liquid Glass · menit 1.29, 6.00, 10.31](https://developer.apple.com/videos/play/wwdc2025/219/) | Transmisi, pembiasan tepi, respons saat disentuh dan kontras mengikuti latar. Bedakan kepadatan kaca untuk kontrol kecil dengan panel berisi teks. |
-| [Apple · Pustaka](https://support.apple.com/en-gb/guide/iphone/iph87abad19a/26/ios/26) · [folder](https://support.apple.com/en-au/guide/iphone/iph822ece7dd/26/ios/26) · [Spotlight](https://support.apple.com/en-us/118232) | Pustaka di ujung kanan dengan dua kolom kategori. Ikon mungil membuka kategori. Seret satu aplikasi ke aplikasi lain untuk membentuk folder. Geser ke bawah dari area Beranda untuk mencari. Pencarian GlassOS dibatasi ke aplikasi lokal. |
+| [Apple · Pustaka](https://support.apple.com/en-gb/guide/iphone/iph87abad19a/26/ios/26) · [folder](https://support.apple.com/en-au/guide/iphone/iph822ece7dd/26/ios/26) · [Spotlight](https://support.apple.com/en-us/118232) | Pustaka di ujung kanan dengan dua kolom kategori. Ikon mungil membuka kategori. Seret satu aplikasi ke aplikasi lain untuk membentuk folder. Geser ke bawah dari area Beranda untuk mencari. Pencarian Glastra dibatasi ke aplikasi lokal. |
 | [Tipografi Apple](https://developer.apple.com/design/human-interface-guidelines/typography) · [Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/) | Hirarki caption, body dan headline jadi acuan skala. Pegas yang teredam mempertahankan arah dan kecepatan saat gerak diinterupsi. |
 | [Android · inset sistem](https://developer.android.com/develop/ui/compose/system/insets) | Wallpaper meluas ke tepi. Posisi konten bergantung pada potongan kamera, status bar, navigasi dan keyboard yang nyata. |
 
 **Kalibrasi.** Gambar acuan berukuran 626 × 1356. Faktor horizontal 1080 ÷ 626 ≈ 1,725. Pembacaan memiliki toleransi sekitar 2 piksel sumber karena tepi lembut. Grafik Apple dan O2 hanya dipakai selama riset.
 
-| Elemen | Perkiraan pada sumber | Setelah dikali 1,725 | Pilihan GlassOS |
+| Elemen | Perkiraan pada sumber | Setelah dikali 1,725 | Pilihan Glastra |
 |---|---:|---:|---:|
 | Sisi ikon | 101 | 174 | 174 |
 | Jarak pusat kolom | 144–145 | 248–250 | 250 |

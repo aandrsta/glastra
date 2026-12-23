@@ -1,10 +1,10 @@
-# Glasstra
+# Glastra
 
 Launcher Android dengan tampilan kaca transparan yang bisa kamu sesuaikan. Dibuat dengan Kotlin dan Jetpack Compose untuk Android 13 ke atas.
 
 <p align="center">
-  <a href="docs/screenshots/beranda.png"><img src="docs/screenshots/beranda.png" width="31%" alt="Beranda Glasstra dengan wallpaper siang dan dock transparan"></a>
-  <a href="docs/screenshots/sesuaikan.png"><img src="docs/screenshots/sesuaikan.png" width="31%" alt="Menu Sesuaikan dengan pilihan gaya ikon dan pengaturan Beranda"></a>
+  <a href="docs/screenshots/beranda.png"><img src="docs/screenshots/beranda.png" width="31%" alt="Beranda Glastra dengan wallpaper siang dan dock transparan"></a>
+  <a href="docs/screenshots/grid.png"><img src="docs/screenshots/grid.png" width="31%" alt="Pengaturan grid Beranda, jarak ikon, dan jumlah baris"></a>
   <a href="docs/screenshots/wallpaper.png"><img src="docs/screenshots/wallpaper.png" width="31%" alt="Pratinjau wallpaper malam dan pilihan profil wallpaper"></a>
 </p>
 
@@ -18,6 +18,6 @@ Launcher Android dengan tampilan kaca transparan yang bisa kamu sesuaikan. Dibua
 
 ## Cara memasang
 
-1. Unduh APK dari [rilis terbaru](https://github.com/aandrsta/glasstra/releases/latest) dan pasang di HP.
-2. Buka **GlassOS Astra**, nama Glasstra di daftar aplikasi.
+1. Unduh APK dari [rilis terbaru](https://github.com/aandrsta/glastra/releases/latest) dan pasang di HP.
+2. Buka **Glastra** dari daftar aplikasi.
 3. Tekan lama area kosong di Beranda, lalu pilih **Sesuaikan → Jadikan Beranda utama**.

@@ -1,7 +1,6 @@
 design/studio/node_modules/
 .riset/
-GlassOS-Astra-visual-*.zip
-glasstra-visual-*.zip
+*-visual-*.zip
 /.gradle/
 /.kotlin/
 /.idea/
@@ -13,6 +12,5 @@ signing.properties
 /.signing/
 /release/
 /.agent/
-Catatan-**.md
-README.md
+**.md
 !/README.md
