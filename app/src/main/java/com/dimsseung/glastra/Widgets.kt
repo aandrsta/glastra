@@ -59,6 +59,8 @@ const val DAERI_PACKAGE = "com.dimsseung.daeri"
             },modifier=Modifier.fillMaxSize().clip(Curve(.19f)),update={
                 it.updateAppWidgetSize(Bundle(),listOf(SizeF(w.value,h.value)))
             }) else TextLine("Widget tidak tersedia",34,500,centered=true,lines=2)
+        } else if (item.interactive) {
+            InteractiveWidget(activity, item, w, h, power)
         } else {
             val moment=Instant.ofEpochMilli(LocalMoment.current).atZone(ZoneId.systemDefault())
             val id=Locale.forLanguageTag("id-ID")

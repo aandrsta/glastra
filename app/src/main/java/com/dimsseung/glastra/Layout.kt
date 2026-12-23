@@ -6,7 +6,7 @@ import org.json.JSONObject
 const val PAGE = 24
 const val DOCK = 100000
 enum class Style { light, dark, clear, tinted, auto }
-enum class Screen { Home, Library, Find, Alphabet, Category, Folder, Customize, Add, Widgets, Packs, Weather, Options, GlobalBar, AppColors, CategoryEdit, Personalize, Shelves, ShelfEdit, HomeFolderEdit }
+enum class Screen { Home, Library, Find, Alphabet, Category, Folder, Customize, Add, Widgets, Packs, Weather, Options, GlobalBar, AppColors, CategoryEdit, Personalize, Shelves, ShelfEdit, HomeFolderEdit, Controls, Theme, Charging }
 data class Tile(
     val pos: Int, val ids: List<String> = emptyList(), val title: String = "",
     val kind: String = "", val host: Int = -1, val w: Int = 1, val h: Int = 1, val photo: String = ""

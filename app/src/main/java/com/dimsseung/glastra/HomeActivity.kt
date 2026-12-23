@@ -54,7 +54,8 @@ class HomeActivity : ComponentActivity() {
         if (isFinishing || isDestroyed || isChangingConfigurations) return
         // Recreate the launcher window while retaining the widget host and stored preferences.
         // A previous launch from the overlay notification must not reopen its settings.
-        if (intent.action == GlobalBarService.OPEN) setIntent(Intent(this, HomeActivity::class.java))
+        if (intent.action == GlobalBarService.OPEN || intent.action == ControlTileService.OPEN)
+            setIntent(Intent(this, HomeActivity::class.java))
         vm.restartHome()
         recreate()
     }
@@ -109,6 +110,11 @@ class HomeActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == ControlTileService.OPEN) {
+            vm.close()
+            vm.openControls()
+            return
+        }
         if (intent.action == GlobalBarService.OPEN) {
             vm.screen = Screen.GlobalBar
             return
@@ -133,6 +139,7 @@ class HomeActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.action == ControlTileService.OPEN && savedInstanceState == null) vm.openControls()
         if (intent.action == GlobalBarService.OPEN) vm.screen = Screen.GlobalBar
         replacePhoto=savedInstanceState?.getString("replacePhoto")
         vm.photoWidth=savedInstanceState?.getInt("photoW",2) ?: 2
@@ -202,7 +209,7 @@ class HomeActivity : ComponentActivity() {
             if (pixels > 0) pixels.toDp() else 24.dp
         }
         val inset = with(ds) { maxOf(WindowInsets.displayCutout.getTop(this).toDp(), status) }
-        val special=vm.customBar && maxWidth<maxHeight && !activity.isInMultiWindowMode
+        val special = useHomeIndicators(vm.customBar, maxWidth < maxHeight, activity.isInMultiWindowMode)
         SideEffect {
             val appearance = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
             activity.window.insetsController?.setSystemBarsAppearance(
@@ -211,7 +218,8 @@ class HomeActivity : ComponentActivity() {
         val top=homeBarHeight(unit.value, inset.value).dp
         val left=(maxWidth-unit*1080)/2
         SideEffect { vm.deckLeft=with(ds){left.toPx()} }
-        CompositionLocalProvider(LocalReduced provides vm.reduced,LocalUnit provides unit,LocalScene provides scene,
+        CompositionLocalProvider(LocalGlastraAccent provides vm.theme.accent(),
+            LocalReduced provides vm.reduced,LocalUnit provides unit,LocalScene provides scene,
             LocalLightweight provides lightRendering,LocalMoment provides moment) {
             if(scene!=null) {
                 Image(scene.wallpaper,null,Modifier.fillMaxSize().graphicsLayer {
@@ -231,7 +239,9 @@ class HomeActivity : ComponentActivity() {
                     (origin.exactCenterY()/size.height).coerceIn(0f,1f))
                 else transformOrigin=TransformOrigin.Center
             }) {
-                key(vm.restartCount) { Deck(activity,deckTop,step,dockY,power,shift) }
+                key(vm.restartCount) {
+                    Deck(activity,deckTop,step,dockY,power,shift,with(ds) { inset.roundToPx() })
+                }
             }
             if(scene!=null && (modal || cover)) {
                 // The tint is baked into one small blurred texture. Fade it in a single pass.
@@ -240,14 +250,18 @@ class HomeActivity : ComponentActivity() {
                     alpha=veil.value
                 },contentScale=ContentScale.FillBounds)
             }
-            Panels(activity,top,bottom)
+            Panels(activity,top,bottom,power)
             DragOverlay(activity,left,top)
+            if (vm.screen == Screen.Home && vm.page < vm.pages && !vm.editing &&
+                vm.drag == null && vm.menu == null && maxWidth < maxHeight &&
+                !activity.isInMultiWindowMode && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused) {
+                HomeActivities(activity, power, top, bottom, deckTop)
+            }
             if (special) {
-                // Keep the original touch strip and grid. Only the indicators move.
-                val row = GlobalBarService.options.indicatorHeight(status.value, top.value).dp
-                val center=maxOf(unit*(32f*vm.homeDetail.maxScale),row/2+unit*vm.homeShift)
+                val center = homeIndicatorCenter(unit.value, status.value, top.value,
+                    GlobalBarService.options, vm.homeDetail, vm.homeShift).dp
                 val iconUnit = minOf(unit, center / 32)
-                StatusHandoff(activity, top, inset) {
+                StatusHandoff(top) {
                     GlastraStatus(iconUnit,power,vm.percent,center,text.dark && !modal,
                         outlineHome=!modal && text.outlineStatus)
                 }

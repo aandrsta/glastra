@@ -4,32 +4,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BarPolicyTest {
-    @Test fun firstSwipeAllowsReadingThenRequestsHide() {
-        val policy = BarPolicy()
-        assertEquals(BarAction.HIDE_NOW, policy.update(true, true))
-        assertEquals(BarAction.NONE, policy.update(true, false))
-        assertEquals(BarAction.HIDE_AFTER_IDLE, policy.update(true, true))
-        assertEquals(BarAction.NONE, policy.update(true, false))
+    @Test fun onlyEnabledPortraitHomeUsesCustomIndicators() {
+        for (mask in 0..7) {
+            assertEquals(mask == 3, useHomeIndicators(
+                mask and 1 != 0, mask and 2 != 0, mask and 4 != 0))
+        }
     }
 
-    @Test fun openingTheShadeCancelsTheTimeoutUntilFocusReturns() {
-        val policy = BarPolicy()
-        policy.update(true, false)
-        assertEquals(BarAction.HIDE_AFTER_IDLE, policy.update(true, true))
-        assertEquals(BarAction.WAIT_FOR_FOCUS, policy.update(false, true))
-        assertEquals(BarAction.WAIT_FOR_FOCUS, policy.update(false, false))
-        assertEquals(BarAction.HIDE_NOW, policy.update(true, true))
+    @Test fun enablingHomeIndicatorsNeverRequiresAnOverlay() {
+        for (enabled in listOf(true, false)) {
+            assertEquals(enabled, useHomeIndicators(enabled, portrait = true, multiWindow = false))
+            assertFalse(showOverlay(home = true, interactive = true, locked = false, portrait = true))
+        }
     }
 
-    @Test fun animatedInsetBlocksReturnEvenAfterVisibilityChanged() {
-        assertFalse(showGlastraBar(true, false, true, false))
-        assertFalse(showGlastraBar(true, true, false, false))
-        assertFalse(showGlastraBar(false, false, false, false))
-        assertTrue(showGlastraBar(true, false, false, false))
+    @Test fun galaxyA15KeepsBothPositionsAndManualShift() {
+        val header = homeBarHeight(1f, 80f)
+        for (linked in listOf(true, false)) {
+            val options = BarOptions(followHome = linked)
+            for (shift in -36..36) {
+                assertEquals(84f + shift,
+                    homeIndicatorCenter(1f, 80f, header, options, Details(), shift), .01f)
+                assertEquals(maxOf(32f, 40f + shift), homeIndicatorCenter(1f, 80f, header,
+                    options.copy(systemHeightOnHome = true), Details(), shift), .01f)
+            }
+        }
     }
 
-    @Test fun cancelledPullCanRestoreIconsWithoutAVisibilityEvent() {
-        assertFalse(showGlastraBar(true, false, false, true))
-        assertTrue(showGlastraBar(true, false, false, false))
+    @Test fun oversizedIndicatorsStillClearTheTopEdge() {
+        val detail = Details().set(Part.Clock, 140)
+        val center = homeIndicatorCenter(.75f, 60f, 126f,
+            BarOptions(systemHeightOnHome = true), detail, -36)
+        assertEquals(33.6f, center, .01f)
     }
 }

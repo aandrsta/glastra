@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 import kotlin.math.*
 
-@Composable fun Deck(activity: HomeActivity, top:Dp, step:Dp, dock:Dp, power:Power, shift:MutableFloatState) {
+@Composable fun Deck(activity: HomeActivity, top:Dp, step:Dp, dock:Dp, power:Power, shift:MutableFloatState,
+                     statusBottom: Int) {
     val vm=LocalModel.current
     val count=vm.pages
     val edit=vm.editing
@@ -206,19 +207,32 @@ import kotlin.math.*
         }
     }
     val front = vm.screen==Screen.Home
-    Box(Modifier.fillMaxSize().then(if(front && !lib && !edit) Modifier.pointerInput(Unit) {
+    Box(Modifier.fillMaxSize().then(if(front && !lib && !edit) Modifier.pointerInput(px, statusBottom) {
         val velocity=androidx.compose.ui.input.pointer.util.VelocityTracker()
         var total=0f
+        var destination: Screen? = null
         try {
-            detectVerticalDragGestures(onDragStart={ total=0f; velocity.resetTracking() },
+            detectDragGestures(orientationLock = Orientation.Vertical, shouldAwaitTouchSlop = { true },
+                onDragStart={ down, _, _ ->
+                val start = down.position
+                destination = if (pager.isScrollInProgress || vm.drag != null) null
+                    else Motion.homePull(start.x, start.y, size.width, size.height, statusBottom)
+                total=0f
+                velocity.resetTracking()
+            },
                 onDragCancel={vm.pull=0f},onDragEnd={
                     if(Motion.search(total,velocity.calculateVelocity().y/px)) {
-                        vm.query=""; vm.screen=Screen.Find
+                        when (destination) {
+                            Screen.Controls -> vm.openControls()
+                            Screen.Find -> { vm.query=""; vm.screen=Screen.Find }
+                            else -> Unit
+                        }
                     }
                     vm.pull=0f
                 }) { change, amount ->
+                if (destination == null) return@detectDragGestures
                 velocity.addPosition(change.uptimeMillis,change.position)
-                total+=amount/px
+                total+=amount.y/px
                 vm.pull=(total/240f).coerceIn(0f,1f)
                 change.consume()
             }

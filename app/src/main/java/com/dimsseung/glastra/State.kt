@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.*
 import android.widget.Toast
 import androidx.compose.runtime.*
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
@@ -18,6 +19,15 @@ import kotlin.math.*
 
 class HomeState(val app: Application) : AndroidViewModel(app) {
     val prefs = app.getSharedPreferences("layout1", Context.MODE_PRIVATE)
+    internal val theme = GlastraTheme(app)
+    internal val islandTimer = IslandTimer(app)
+    internal var chargingStyle by mutableStateOf(ChargingStyle.load(prefs.getString("chargingStyle", null)))
+        private set
+
+    internal fun saveChargingStyle(value: ChargingStyle) {
+        prefs.edit { putString("chargingStyle", value.name) }
+        chargingStyle = value
+    }
     val appColors = AppBarColors(app.getSharedPreferences("global_bar", Context.MODE_PRIVATE))
     val art = Artwork(app)
     private val launcher = app.getSystemService(LauncherApps::class.java)
@@ -77,6 +87,21 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
         private set
     var page by mutableIntStateOf(0)
     var screen by mutableStateOf(Screen.Home)
+    internal var controlLayout by mutableStateOf(ControlLayout.decode(prefs.getString("controlLayout.v1", null)))
+        private set
+    private var controlsFromCustomize = false
+
+    internal fun openControls() {
+        controlsFromCustomize = screen == Screen.Customize
+        if (!controlsFromCustomize) close()
+        screen = Screen.Controls
+    }
+
+    internal fun saveControls(value: ControlLayout) {
+        controlLayout = value
+        prefs.edit { putString("controlLayout.v1", value.encode()) }
+    }
+
     var editing by mutableStateOf(false)
     var deckLeft=0f
     var deckUnit=1f
@@ -144,6 +169,8 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
     }
     fun toast(text: String) = Toast.makeText(app,text,Toast.LENGTH_SHORT).show()
     private fun removePackage(pkg: String) {
+        val remaining = controlLayout.apps.filterNot { it.startsWith("$pkg/") }
+        if (remaining != controlLayout.apps) saveControls(controlLayout.copy(apps = remaining))
         appColors.set(pkg, BarInk.Auto)
         appColors.adjust(pkg, BarAdjustment())
         save(board.mapNotNull { t ->
@@ -241,10 +268,11 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
         if(menu!=null || drag!=null) { menu=null;drag=null;armed=null;return }
         query=""
         when (screen) {
+            Screen.Controls -> if (controlsFromCustomize) screen = Screen.Customize else close()
             Screen.CategoryEdit -> screen=previous
             Screen.Home -> if(editing) editing=false else page=0
             Screen.Alphabet,Screen.Category -> screen=Screen.Home
-            Screen.Personalize, Screen.Packs, Screen.GlobalBar -> screen=Screen.Customize
+            Screen.Personalize, Screen.Packs, Screen.GlobalBar, Screen.Theme, Screen.Charging -> screen=Screen.Customize
             Screen.AppColors -> screen=Screen.GlobalBar
             Screen.Library -> {page=pages-1;close()}
             Screen.ShelfEdit -> screen=Screen.Shelves

@@ -22,7 +22,7 @@ import kotlinx.coroutines.*
     Box(Modifier.size(122.u).clip(CircleShape).background(if(blue) Color(0xff1684ff) else White.copy(.19f))
         .clickable(onClick=action),contentAlignment=Alignment.Center) { TextLine(text,if(blue) 57 else 67,500) }
 }
-@Composable fun Panels(activity:HomeActivity,top:Dp,bottom:Dp) {
+@Composable fun Panels(activity:HomeActivity,top:Dp,bottom:Dp,power:Power) {
     val vm=LocalModel.current
     val screen=vm.screen
     val item=vm.board.find { it.pos==vm.selected }
@@ -56,6 +56,9 @@ import kotlinx.coroutines.*
                 Screen.Find,Screen.Add,Screen.Alphabet,Screen.Category -> Browse(activity,mode,top,bottom)
                 Screen.Personalize -> Personalize(activity,bottom)
                 Screen.Customize -> Customize(activity,bottom)
+                Screen.Controls -> ControlCenter(activity,top,bottom)
+                Screen.Theme -> ThemePanel(activity,top,bottom)
+                Screen.Charging -> ChargingPanel(top,bottom,power.pct)
                 Screen.GlobalBar -> GlobalBarSettings(activity,top,bottom)
                 Screen.AppColors -> AppColorSettings(top,bottom)
                 Screen.CategoryEdit,Screen.Widgets, Screen.Packs,Screen.Options -> {
@@ -153,6 +156,12 @@ internal fun Boolean.mark()=if(this)"ON" else "OFF"
                         Setting(label){vm.section=index;vm.editing=false;vm.screen=Screen.Personalize}
                     }
                     Setting("Paket ikon",if(vm.pack.isEmpty())"Glastra" else "Kustom"){vm.screen=Screen.Packs}
+                    Setting("Tema & Good Lock","Atur"){vm.screen=Screen.Theme}
+                    Setting("Pusat Kontrol","Buka"){vm.openControls()}
+                    TextLine("Usap ke bawah dari kanan atas Beranda, mulai di bawah bilah status.",
+                        33,450,White.copy(.85f),Modifier.padding(horizontal=28.u,vertical=16.u),lines=3)
+                    IslandSettings(vm.islandTimer)
+                    Setting("Animasi pengisian",vm.chargingStyle.title){vm.screen=Screen.Charging}
                     Setting("Bilah ala iPhone",vm.customBar.mark()){vm.customBar=!vm.customBar;vm.preferences()}
                     if(vm.customBar) {
                         DetailControls(vm.homeDetail){vm.homeDetail=it;vm.preferences()}
@@ -265,6 +274,7 @@ internal fun Boolean.mark()=if(this)"ON" else "OFF"
     val w=vm.photoWidth.coerceIn(1,vm.grid.columns)
     val h=vm.photoHeight.coerceIn(1,vm.grid.rows)
     LazyColumn {
+        item { InteractiveWidgetPicker() }
         item {
             TextLine(PHOTO,47,650,modifier=Modifier.padding(vertical=14.u))
             PhotoSizes(w,h){width,height -> vm.photoWidth=width;vm.photoHeight=height}

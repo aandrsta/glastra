@@ -32,13 +32,6 @@ private fun HomeActivity.requestBarPermission() {
     }.onFailure { vm.toast("Buka Akses khusus di Pengaturan lalu pilih Glastra.") }
 }
 
-private fun HomeActivity.openQuickStar() {
-    val pkg = "com.samsung.android.qstuner"
-    runCatching { startActivity(Intent("$pkg.action.SETTINGS").setPackage(pkg)) }.recoverCatching {
-        startActivity(Intent(Intent.ACTION_MAIN).setClassName(pkg, "$pkg.QsTunerActivity"))
-    }.onFailure { vm.toast("Buka QuickStar lewat Good Lock di Samsung.") }
-}
-
 @Composable private fun Note(text: String) {
     TextLine(text, 34, 450, White.copy(.84f), Modifier.padding(horizontal = 20.u, vertical = 20.u), lines = 6)
 }
@@ -150,8 +143,8 @@ private fun HomeActivity.openQuickStar() {
             }
             Spacer(Modifier.height(28.u))
             Column(Modifier.clip(Curve(.1f)).background(ink.copy(.31f)).padding(horizontal = 12.u)) {
-                Setting("Buka QuickStar", "Samsung") { activity.openQuickStar() }
-                Note("Pilih HIDE untuk jam. Di Visibility of Indicator Icons, matikan hanya ikon yang sudah diganti. Pulihkan sebelum mematikan Glastra.")
+                Setting("Buka QuickStar", "Samsung") { activity.launchQuickStar() }
+                Note("Jika jam ganda, pilih HIDE di Clock Settings. Di Visibility of Indicator Icons, matikan hanya ikon yang diganti Glastra. Pengaturan ini berlaku di seluruh HP.")
                 Setting("Ikon notifikasi", "One UI") {
                     // One UI exposes its system-wide notification page using this action.
                     runCatching {
@@ -159,7 +152,7 @@ private fun HomeActivity.openQuickStar() {
                     }
                         .onFailure { vm.toast("Buka Pengaturan → Notifikasi → Bilah status") }
                 }
-                Note("Untuk mengosongkan sisi kiri jam di One UI 8, buka Status bar → Notification style → None. Pilih Icons untuk memulihkan.")
+                Note("Status bar → Notification style mengatur ikon. Untuk banner One UI 8, buka Notifikasi → Notifikasi aplikasi → pilih aplikasi → Gaya pop-up notifikasi.")
             }
         }
     }
