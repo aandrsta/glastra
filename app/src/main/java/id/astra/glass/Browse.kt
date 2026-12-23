@@ -17,50 +17,75 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.graphics.Color
 import java.util.Locale
+import kotlinx.coroutines.launch
+import androidx.compose.animation.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.*
 
 @Composable fun EntryButton(activity:Activity,e:Entry, s:Dp=174.u, width:Dp=228.u, label:Boolean=true,
                             hold:(()->Unit)?=null) {
     val vm=LocalModel.current
-    Column(Modifier.width(width).press(tap={ vm.open(activity,e,it) },hold=hold ?: {vm.addApp(e)}),
+    Column(Modifier.width(width).then(if(hold==null) Modifier.pickable(e){vm.open(activity,e,it)}
+        else Modifier.press(tap={vm.open(activity,e,it)},hold=hold)),
         horizontalAlignment=Alignment.CenterHorizontally) {
         AppArt(e,s)
         if(label){Spacer(Modifier.height(10.u));TextLine(e.label,34,500,modifier=Modifier.fillMaxWidth(),centered=true,glow=true)}
     }
 }
-fun groups(vm:HomeState):Map<String,List<Entry>> {
-    val featured=vm.recent.mapNotNull { vm.lookup[it] } + vm.board.flatMap { it.ids }.mapNotNull { vm.lookup[it] } + vm.entries
-    return linkedMapOf("Saran" to featured.distinctBy { it.id }.take(4),
-        "Baru Ditambahkan" to vm.entries.sortedByDescending { it.installed }.take(12)) +
-        vm.entries.groupBy { it.group }.toSortedMap()
+fun suggestions(vm:HomeState): List<Entry> {
+    val frequent=vm.counts.entries.sortedByDescending { it.value }.mapNotNull { vm.lookup[it.key] }.take(3)
+    val featured=frequent + vm.recent.mapNotNull { vm.lookup[it] } + vm.board.flatMap { it.ids }.mapNotNull { vm.lookup[it] } + vm.entries
+    return featured.distinctBy { it.id }.take(7)
 }
+
 @Composable fun Library(activity: Activity,top:Dp) {
     val vm=LocalModel.current
-    val groups=remember(vm.entries,vm.recent,vm.board) {groups(vm).toList()}
-    LazyColumn(Modifier.fillMaxSize().padding(top=top+8.u),contentPadding=PaddingValues(bottom=240.u)) {
+    val shelves=vm.shelves
+    val groups=remember(shelves,vm.entries,vm.recent,vm.board,vm.overrides,vm.counts) {
+        val featured=suggestions(vm)
+        shelves.map { it.members(autoMembers(it.source,vm.entries,vm.overrides,featured),vm.lookup) }
+    }
+    LazyColumn(Modifier.fillMaxSize().navigationBarsPadding().padding(top=top+8.u),contentPadding=PaddingValues(bottom=240.u)) {
         item {
-            Row(Modifier.padding(horizontal=64.u).fillMaxWidth().height(129.u).glass(.5f,.23f,true).clickable {
-                vm.query="";vm.screen=Screen.Alphabet
-            }, horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
-                SearchSymbol(47.u);Spacer(Modifier.width(30.u));TextLine("Pustaka Aplikasi",46)
+            Row(Modifier.padding(horizontal=64.u).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).height(129.u).glass(.5f,.23f,true).clickable {
+                    vm.query="";vm.screen=Screen.Alphabet
+                }, horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
+                    SearchSymbol(44.u);Spacer(Modifier.width(24.u));TextLine("Pustaka Aplikasi",44)
+                }
+                Spacer(Modifier.width(24.u))
+                Box(Modifier.size(196.u,129.u).glass(.5f,.29f,true).clickable { vm.screen=Screen.Shelves },
+                    contentAlignment=Alignment.Center) { TextLine("Atur",41,600) }
             }
             Spacer(Modifier.height(71.u))
         }
-        items(groups.chunked(2)) { row ->
+        if(groups.isEmpty()) item {
+            Box(Modifier.padding(horizontal=64.u).fillMaxWidth().height(150.u).glass().clickable { vm.editShelf(-1) },
+                contentAlignment=Alignment.Center) { TextLine("＋ Tambah folder") }
+        }
+        items(groups.indices.chunked(2)) { row ->
             Row(Modifier.padding(horizontal=64.u).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(52.u)) {
-                row.forEach { (title,apps) ->
+                row.forEach { index ->
+                    val title=shelves[index].title
+                    val apps=groups[index]
+                    fun open() {
+                        if(apps.isEmpty()) vm.editShelf(index)
+                        else {vm.shelfIndex=index;vm.group=title;vm.query="";vm.screen=Screen.Category}
+                    }
                     Column(Modifier.width(450.u).height(554.u),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Box(Modifier.size(450.u).glass(.25f,.11f).clickable {vm.group=title;vm.screen=Screen.Category}) {
-                            apps.take(if(apps.size>4) 3 else 4).forEachIndexed { i,e ->
+                        Box(Modifier.size(450.u).glass(.25f,.11f).combinedClickable(onClick=::open,onLongClick={vm.editShelf(index)})) {
+                            if(apps.isEmpty()) TextLine("＋",88,400,modifier=Modifier.align(Alignment.Center))
+                            apps.take(3).forEachIndexed { i,e ->
                                 Box(Modifier.offset((35+206*(i%2)).u,(35+206*(i/2)).u)) {
                                     EntryButton(activity,e,width=174.u,label=false)
                                 }
                             }
-                            if(apps.size>4) apps.drop(3).take(4).forEachIndexed { i,e ->
+                            apps.drop(3).take(4).forEachIndexed { i,e ->
                                 Box(Modifier.offset((241+95*(i%2)).u,(241+95*(i/2)).u)) { AppArt(e,79.u) }
                             }
                         }
-                        Spacer(Modifier.height(12.u))
-                        TextLine(title,35,550,centered=true,glow=true)
+                        Spacer(Modifier.height(10.u))
+                        HomeLabel(title,Modifier.fillMaxWidth().combinedClickable(onClick=::open,onLongClick={vm.editShelf(index)}))
                     }
                 }
             }
@@ -88,12 +113,15 @@ fun groups(vm:HomeState):Map<String,List<Entry>> {
     val find=type==Screen.Find
     val focus=type==Screen.Alphabet || find
     val query=vm.query.trim()
-    val choices=remember(vm.entries,query,type,vm.group){
-        val source=if(type==Screen.Category) groups(vm)[vm.group].orEmpty() else vm.entries
-        source.filter { rank(it.label,query)<3 }.sortedBy { rank(it.label,query) }
+    val choices=remember(vm.entries,query,type,vm.shelfIndex,vm.shelves,vm.overrides,vm.counts,vm.recent,vm.board){
+        val source=if(type==Screen.Category) vm.shelves.getOrNull(vm.shelfIndex)?.let {
+            it.members(autoMembers(it.source,vm.entries,vm.overrides,suggestions(vm)),vm.lookup)
+        }.orEmpty() else vm.entries
+        source.filter { rank(it.label,query)<3 || query.isNotBlank() &&
+            (it.art?.contains(query,true)==true || it.pkg.contains(query,true)) }.sortedBy { rank(it.label,query) }
     }
-    val suggestions=remember(vm.board,vm.entries,vm.recent) {
-        (vm.recent+vm.board.flatMap {it.ids}+vm.entries.map{it.id}).distinct().mapNotNull{vm.lookup[it]}.take(8)
+    val suggestions=remember(vm.board,vm.entries,vm.recent,vm.counts) {
+        (vm.counts.keys.sortedByDescending {vm.counts[it]}.take(4)+vm.recent+vm.board.flatMap {it.ids}+vm.entries.map{it.id}).distinct().mapNotNull{vm.lookup[it]}.take(8)
     }
     val nav= @Composable {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -103,6 +131,11 @@ fun groups(vm:HomeState):Map<String,List<Entry>> {
         }
     }
     val list=rememberLazyListState()
+    val sections=remember(choices,query) {
+        choices.groupBy { if(query.isBlank()) it.label.firstOrNull()?.uppercaseChar()?.takeIf(Char::isLetter)?.toString() ?: "#" else "Hasil" }
+    }
+    val scope=rememberCoroutineScope()
+    val keyboard=LocalSoftwareKeyboardController.current
     LaunchedEffect(query){list.scrollToItem(0)}
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(start=49.u,end=49.u,top=top+6.u,bottom=28.u)) {
         if(!find) {
@@ -110,7 +143,8 @@ fun groups(vm:HomeState):Map<String,List<Entry>> {
                 TextLine(if(type==Screen.Add)"Tambah ke Beranda" else vm.group,55,650,modifier=Modifier.padding(bottom=30.u))
             nav()
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f),state=list,contentPadding=PaddingValues(vertical=28.u)) {
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+        LazyColumn(Modifier.weight(1f).fillMaxHeight(),state=list,contentPadding=PaddingValues(vertical=28.u)) {
             if(find && query.isEmpty()) {
                 item {
                     TextLine("Saran aplikasi",50,650,modifier=Modifier.padding(start=29.u,bottom=30.u))
@@ -136,12 +170,28 @@ fun groups(vm:HomeState):Map<String,List<Entry>> {
                 }
             } else {
                 if(choices.isEmpty()) item {TextLine("Aplikasi tidak ditemukan",42,500,modifier=Modifier.padding(32.u))}
-                choices.groupBy { if(query.isBlank()) it.label.firstOrNull()?.uppercaseChar()?.takeIf(Char::isLetter)?.toString() ?: "#" else "Hasil" }
+                sections
                     .forEach { (heading,apps) ->
                         item { TextLine(heading,45,650,sky,Modifier.padding(26.u)) }
-                        items(apps,key={it.id}) { e-> AppRow(activity,e,type==Screen.Add) }
+                        items(apps,key={it.id}) { e->
+                            Box(if(vm.reduced) Modifier else Modifier.animateItem()) { AppRow(activity,e,type==Screen.Add) }
+                        }
                     }
             }
+        }
+        if(type==Screen.Alphabet && query.isEmpty()) {
+            Column(Modifier.width(84.u).verticalScroll(rememberScrollState())) {
+                var start=0
+                sections.forEach { (title,group) ->
+                    val jump=start
+                    TextLine(title,34,650,sky,Modifier.fillMaxWidth().clickable {
+                        keyboard?.hide()
+                        scope.launch { list.scrollToItem(jump) }
+                    }.padding(vertical=6.u),centered=true)
+                    start+=group.size+1
+                }
+            }
+        }
         }
         if(find) nav()
     }
@@ -149,26 +199,41 @@ fun groups(vm:HomeState):Map<String,List<Entry>> {
 @Composable fun AppRow(activity:Activity,e:Entry,add:Boolean) {
     val vm=LocalModel.current
     Row(Modifier.fillMaxWidth().height(134.u).press(tap={if(add)vm.addApp(e) else vm.open(activity,e,it)},
-        hold={vm.addApp(e)}).padding(horizontal=35.u),verticalAlignment=Alignment.CenterVertically) {
+        hold={if(add) vm.addApp(e) else vm.correct(e)}).padding(horizontal=35.u),verticalAlignment=Alignment.CenterVertically) {
         AppArt(e,90.u);Spacer(Modifier.width(36.u));TextLine(e.label,43,500,modifier=Modifier.weight(1f))
+        if(!add)TextLine("•••",32,600,sky,Modifier.clickable { vm.correct(e) }.padding(30.u))
         if(add)TextLine(if(vm.board.any {e.id in it.ids}) "✓" else "＋",44,550,sky)
     }
 }
 @Composable fun Folder(activity:Activity,item:Tile, top:Dp) {
     val vm=LocalModel.current
-    val apps=item.ids.mapNotNull { vm.lookup[it] }
+    val moving=vm.drag
+    val shown=if(moving?.inside!=null) moving.preview(vm).find { it.pos==item.pos } ?: item else item
+    val apps=shown.ids.mapNotNull { vm.lookup[it] }
     val pages=apps.chunked(9).ifEmpty { listOf(emptyList()) }
     val pager=rememberPagerState { pages.size }
+    LaunchedEffect(pager.currentPage){vm.folderPage=pager.currentPage}
+    LaunchedEffect(vm.folderPage) {
+        if(moving!=null) pager.animateScrollToPage(vm.folderPage.coerceIn(pages.indices))
+    }
     Column(Modifier.fillMaxSize().padding(top=top+265.u),horizontalAlignment=Alignment.CenterHorizontally) {
-        TextLine(item.title,84,600,modifier=Modifier.clickable {vm.options(item)}.widthIn(max=940.u),centered=true,glow=true)
+        Crossfade(item.title,label="Nama folder") { name ->
+            TextLine(name,84,600,modifier=Modifier.clickable {vm.options(item)}.widthIn(max=940.u),centered=true,glow=true)
+        }
         Spacer(Modifier.height(78.u))
         Box(Modifier.size(944.u,953.u).glass(.188f,.28f,high=true)
             .clickable(interactionSource=null,indication=null) {}) {
             HorizontalPager(pager,Modifier.fillMaxSize()) { p ->
                 Box(Modifier.fillMaxSize()) {
                     pages.getOrNull(p)?.forEachIndexed { i,e ->
-                        Box(Modifier.offset((69+284*(i%3)).u,(78+282*(i/3)).u)) {
-                            EntryButton(activity,e,width=240.u,hold={vm.extract(item,e.id)})
+                        val scale=remember(e.id) { Animatable(if(vm.reduced) 1f else .82f) }
+                        LaunchedEffect(scale) { scale.animateTo(1f,Motion.recover) }
+                        Box(Modifier.graphicsLayer { scaleX=scale.value;scaleY=scaleX }.offset((69+284*(i%3)).u,(78+282*(i/3)).u)
+                            .then(if(moving?.tile?.ids?.contains(e.id)==true) Modifier.background(White.copy(.17f),iconCurve) else Modifier)) {
+                            Column(Modifier.width(240.u).pickable(e,item){vm.open(activity,e,it)},horizontalAlignment=Alignment.CenterHorizontally) {
+                                AppArt(e,174.u)
+                                TextLine(e.label,34,centered=true,glow=true)
+                            }
                         }
                     }
                 }

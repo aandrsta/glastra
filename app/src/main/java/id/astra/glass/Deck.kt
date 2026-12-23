@@ -1,6 +1,7 @@
 package com.dimsseung.glasstra
 
 import android.app.Activity
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -22,111 +23,222 @@ import kotlin.math.*
     val vm=LocalModel.current
     val count=vm.pages
     val edit=vm.editing
-    val lightRendering=LocalLightweight.current
+    val lightRendering=LocalReduced.current || power.save
     val pager=rememberPagerState(initialPage=vm.page) { count+1 }
     val ds=LocalDensity.current
     val u=LocalUnit.current
     val px=with(ds){u.toPx()}
-    var source by remember { mutableIntStateOf(-1) }
-    var target by remember { mutableIntStateOf(-1) }
-    var pointer by remember { mutableStateOf(Offset.Zero) }
-    var merge by remember { mutableStateOf(false) }
+    val grid=vm.grid
+    val capacity=grid.capacity
+    val look=vm.look
+    val stride=1000f/grid.columns*look[Knob.Horizontal]/100f
+    val dockStride=(look[Knob.DockWidth]-54f)/grid.slots
+    val dockHeight=u*look[Knob.DockHeight]
+    val homeSize=minOf((look[Knob.Icon]+if(vm.large) 22 else 0).u,u*(stride-18f),
+        step-(if(!vm.labels || vm.large) 12 else maxOf(58,look[Knob.Label]+24)).u).coerceAtLeast(64.u)
+    val dockSize=minOf(look[Knob.DockIcon].u,u*(dockStride-20f),dockHeight-24.u)
+    val drag=vm.drag
+    val target=drag?.target ?: -1
+    val merge=drag?.merge==true
+    val haptic=LocalHapticFeedback.current
+    var drop by remember { mutableStateOf<Drop?>(null) }
+    val displayed=remember(vm.board,drag,target,merge,drag?.index,drag?.inside) {
+        if(drag!=null && drag.inside==null) drag.preview(vm) else vm.board
+    }
     var dots by remember { mutableStateOf(false) }
     val lib=pager.currentPage==count && !edit
     var adjacent by remember { mutableIntStateOf(0) }
     LaunchedEffect(vm.ready) {
         if(vm.ready) {delay(480);adjacent=1}
     }
-    val coord:(Int)->Offset = { pos ->
-        val index=pos%4
-        val x=if(pos>=DOCK) listOf(181,420,660,899)[index] else 165+index*250
-        val y=if(pos>=DOCK) dock+58*u else top+step*((pos%PAGE)/4)
-        Offset((x-87)*px,with(ds){y.toPx()})
+    fun delta(pos:Int)=if(pos>=DOCK) dockSize else homeSize
+    fun coord(pos:Int):Offset {
+        val center=if(pos>=DOCK) 540+(pos-DOCK-(grid.slots-1)/2f)*dockStride
+            else 540+(pos%capacity%grid.columns-(grid.columns-1)/2f)*stride
+        val y=if(pos>=DOCK) dock+(dockHeight-dockSize)/2 else top+step*(pos%capacity/grid.columns)
+        return Offset(center*px-with(ds){delta(pos).toPx()}/2,with(ds){y.toPx()})
     }
-    val hit:(Offset)->Int = { p ->
+    fun hit(p:Offset):Int {
         val x=p.x/px
         val y=with(ds){p.y.toDp()}
-        if(y>=dock && y<=dock+290*u && x in 20f..1060f) DOCK+((x-60)/240).toInt().coerceIn(0,3)
-        else if(y>=top-18*u && y<top+step*6-18*u && x in 30f..1050f)
-            pager.currentPage*PAGE+((y-top+18*u)/step).toInt().coerceIn(0,5)*4+((x-40)/250).toInt().coerceIn(0,3)
-        else -1
+        if(x !in 0f..1080f) return -1
+        if(y>=dock && y<=dock+dockHeight) return DOCK+((x-540)/dockStride+grid.slots/2f).toInt().coerceIn(0,grid.slots-1)
+        if(y<top-18*u || y>=top+step*grid.rows-18*u) return -1
+        return pager.currentPage*capacity+((y-top+18*u)/step).toInt().coerceIn(0,grid.rows-1)*grid.columns+
+            ((x-540)/stride+grid.columns/2f).toInt().coerceIn(0,grid.columns-1)
     }
-    val latestHit by rememberUpdatedState(hit)
-    LaunchedEffect(vm.page,count) {
-        if(vm.page!=pager.currentPage && !pager.isScrollInProgress) pager.animateScrollToPage(vm.page.coerceIn(0,count),animationSpec=spring(.92f,435f))
+    fun origin(p:Int):TransformOrigin {
+        val xy=coord(p)+Offset(with(ds){delta(p).toPx()}/2,with(ds){delta(p).toPx()}/2)
+        return TransformOrigin(xy.x/(1080*px),xy.y/activity.window.decorView.height.coerceAtLeast(1))
+    }
+    fun move(d:DragSession) {
+        val p=d.finger
+        if(d.inside!=null) {
+            val x=p.x/px-68
+            val y=(p.y-with(ds){top.toPx()})/px-445
+            if(x in -48f..992f && y in -48f..1001f) {
+                d.index=vm.folderPage*9+((y-24)/282).toInt().coerceIn(0,2)*3+((x-44)/284).toInt().coerceIn(0,2)
+                return
+            }
+            vm.screen=Screen.Home
+            d.inside=null
+            d.index=-1
+        }
+        val to=hit(p)
+        val radius=with(ds){homeSize.toPx()}/2f
+        val center=to in 0 until DOCK && !d.tile.widget && !d.tile.folder && to!=d.tile.pos &&
+            (coord(to)+Offset(radius,radius)-p).getDistance() <= radius &&
+            d.base.any { it.pos==to && !it.widget }
+        d.merge=center
+        d.target=to
+        d.center=center
+    }
+    SideEffect {
+        vm.deckUnit=px
+        vm.pickAt={ point -> vm.board.find { hit(point) in it.cells(grid) }?.let { Pickup(it,coord(it.pos)) } }
+        vm.moveDrag=::move
+        vm.finishDrag={ d ->
+            val result=d.preview(vm)
+            if(vm.board==d.original && validBoard(result,grid) && result!=vm.board) {
+                if(d.inside==null && d.target>=0 && !vm.reduced && !d.merge)
+                    drop=Drop(d.tile,d.finger+d.offset,coord(d.target))
+                vm.save(result)
+            }
+            vm.page=pager.currentPage.coerceAtMost(vm.pages-1)
+        }
+    }
+    DisposableEffect(vm) {
+        onDispose { vm.pickAt=null; vm.moveDrag=null; vm.finishDrag=null }
+    }
+    LaunchedEffect(drop) { if(drop!=null) { delay(340); drop=null } }
+    LaunchedEffect(vm.page,count,edit,drag==null) {
+        if(vm.page!=pager.currentPage && !pager.isScrollInProgress && (drag==null || drag.pickup.library)) pager.animateScrollToPage(vm.page.coerceIn(0,count),animationSpec=Motion.page)
     }
     LaunchedEffect(pager.settledPage) {
-        vm.page=pager.settledPage
+        if(vm.drag==null || pager.settledPage<count) vm.page=pager.settledPage
     }
-    LaunchedEffect(lightRendering,px) {
+    LaunchedEffect(lightRendering,px,look[Knob.Parallax]) {
         shift.floatValue=0f
         if(!lightRendering) snapshotFlow { pager.currentPage+pager.currentPageOffsetFraction }.collect {
-            shift.floatValue=-sin(it*PI).toFloat()*14*px
+            shift.floatValue=-sin(it*PI).toFloat()*look[Knob.Parallax]*px
         }
     }
     LaunchedEffect(pager.isScrollInProgress) {
         if(pager.isScrollInProgress) dots=true else {delay(650);dots=false}
     }
-    LaunchedEffect(target,source) {
-        merge=false
-        if(target>=0 && target!=source && target<DOCK && vm.board.any {it.pos==target && !it.widget}) {
-            delay(470);merge=true
+    LaunchedEffect(drag,target,drag?.center) {
+        if(drag==null || target<0) return@LaunchedEffect
+        if(target!=drag.tile.pos && (displayed!=vm.board || drag.center))
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        val item=drag.base.find { it.pos==target && !it.widget }
+        if(drag.center && item?.folder==true && item==vm.board.find { it.pos==target }) {
+                delay(Motion.hover)
+                vm.selected=target
+                vm.folderOrigin=origin(target)
+                vm.folderPage=0
+                drag.index=item.ids.size
+                drag.inside=item
+                vm.screen=Screen.Folder
         }
     }
-    val edge by remember(px) { derivedStateOf { when {
-        source<0 -> 0
-        pointer.x<px*43 -> -1
-        pointer.x>px*1037 -> 1
+    val edge by remember(drag,px) { derivedStateOf { when {
+        drag==null -> 0
+        drag.finger.x<px*64 -> -1
+        drag.finger.x>px*1016 -> 1
         else -> 0
     } } }
-    LaunchedEffect(edge) {
-        if(edge!=0) {
-            delay(520)
-            pager.animateScrollToPage((pager.currentPage+edge).coerceIn(0,count),animationSpec=spring(.95f,415f))
-            target=latestHit(pointer)
+    LaunchedEffect(edge,drag,drag?.inside) {
+        if(edge!=0 && drag!=null) while(vm.drag===drag) {
+            delay(Motion.edge)
+            val folder=drag.inside
+            if(folder!=null) {
+                val next=(vm.folderPage+edge).coerceIn(0,(folder.ids.size-1)/9)
+                if(next==vm.folderPage) break
+                vm.folderPage=next
+            } else {
+                val next=(pager.currentPage+edge).coerceIn(0,count)
+                if(next==pager.currentPage) break
+                pager.animateScrollToPage(next,animationSpec=Motion.page)
+            }
+            move(drag)
         }
     }
-    val shake = if(edit && vm.screen==Screen.Home && !lightRendering) {
-        rememberInfiniteTransition(label="edit").animateFloat(-1.15f,1.15f,
-            infiniteRepeatable(tween(160,easing=LinearEasing),RepeatMode.Reverse),label="goyang")
+    val shake = if(edit && vm.screen==Screen.Home && !vm.reduced) {
+        rememberInfiniteTransition(label="edit").animateFloat(0f,6.283185f,
+            infiniteRepeatable(tween(320,easing=LinearEasing)),label="goyang")
     } else null
+    val editScale=animateFloatAsState(if(edit && !vm.reduced) .965f else 1f, Motion.edit,label="Edit")
+    fun wobble(item:Tile)=shake?.let { sin(it.value+item.pos*2.39f)*1.15f } ?: 0f
+    @Composable fun Display(item:Tile) {
+        val p=item.pos
+        val s=delta(p)
+        val label=p<DOCK
+        val pos=coord(p)
+        val pivot=origin(p)
+        val destination=animateOffsetAsState(pos,if(vm.reduced) snap() else Motion.settle(),label="Geser")
+        val scale=animateFloatAsState(if(target==p && merge) 1.1f else 1f,Motion.edit,label="Gabung")
+        val hidden=drag?.tile?.ids==item.ids && !item.widget && drag.inside==null ||
+            drag?.tile==item || (drop?.item?.ids==item.ids && !item.widget)
+        val w=if(item.widget) s+u*((item.w-1)*stride) else s
+        val h=if(item.widget) step*(item.h-1)+s else s
+        Box(Modifier.offset { destination.value.pixels() }.graphicsLayer {
+            rotationZ=wobble(item)
+            alpha=if(hidden) .08f else 1f
+            scaleX=scale.value*editScale.value;scaleY=scaleX
+        }) {
+            if(item.widget) WidgetTile(activity,item,w,h,power)
+            else {
+                val width=if(label) minOf(234.u,u*(stride-6f)) else s
+                Box(Modifier.offset(x=(s-width)/2).width(width),contentAlignment=Alignment.TopCenter) {
+                    TileView(activity,item,s,label) {
+                        vm.folderOrigin=pivot
+                        val pickup=Pickup(item,pos)
+                        vm.armed=pickup
+                        vm.menu=pickup
+                    }
+                }
+            }
+            if(edit && !hidden) {
+                Box(Modifier.size(w,h).clickable { vm.folderOrigin=pivot;vm.options(item) })
+                Box(Modifier.offset((-25).u,(-25).u).size(66.u).background(White.copy(.93f),CircleShape)
+                    .clickable {vm.delete(item)},contentAlignment=Alignment.Center) { TextLine("−",50,600,ink) }
+            }
+        }
+    }
     val front = vm.screen==Screen.Home
     Box(Modifier.fillMaxSize().then(if(front && !lib && !edit) Modifier.pointerInput(Unit) {
+        val velocity=androidx.compose.ui.input.pointer.util.VelocityTracker()
         var total=0f
-        detectVerticalDragGestures(onDragStart={total=0f},onDragEnd={ if(total>92*px) {
-            vm.query="";vm.screen=Screen.Find
-        }}) { change, amount->total+=amount;change.consume() }
+        try {
+            detectVerticalDragGestures(onDragStart={ total=0f; velocity.resetTracking() },
+                onDragCancel={vm.pull=0f},onDragEnd={
+                    if(Motion.search(total,velocity.calculateVelocity().y/px)) {
+                        vm.query=""; vm.screen=Screen.Find
+                    }
+                    vm.pull=0f
+                }) { change, amount ->
+                velocity.addPosition(change.uptimeMillis,change.position)
+                total+=amount/px
+                vm.pull=(total/240f).coerceIn(0f,1f)
+                change.consume()
+            }
+        } finally { vm.pull=0f }
     } else Modifier)) {
-        HorizontalPager(pager,Modifier.fillMaxSize(),userScrollEnabled=source<0 && front,
+        HorizontalPager(pager,Modifier.fillMaxSize(),userScrollEnabled=drag==null && front,
             beyondViewportPageCount=adjacent,
-            flingBehavior=PagerDefaults.flingBehavior(pager,snapAnimationSpec=spring(.95f,440f))) { index ->
+            flingBehavior=PagerDefaults.flingBehavior(pager,snapAnimationSpec=Motion.page)) { index ->
             // Compose the nearest page while idle. During a swipe move cached layers only.
             val pageLayer=Modifier.fillMaxSize().graphicsLayer {
                 val distance=abs(pager.getOffsetDistanceInPages(index)).coerceAtMost(1f)
-                val zoom=1f-.065f*distance
+                val zoom=if(vm.reduced) 1f else 1f-.065f*distance
                 scaleX=zoom;scaleY=zoom
             }
             if(index==count && !edit) Box(pageLayer) { Library(activity,top) }
             else Box(pageLayer.pointerInput(edit) {
                 detectTapGestures(onLongPress={vm.editing=true},onTap={if(edit)vm.back()})
             }) {
-                vm.board.filter { it.pos/PAGE==index && it.pos<DOCK }.forEach { item ->
-                    key(item.ids,item.kind,item.host) {
-                        val pos=coord(item.pos)
-                        val destination=animateOffsetAsState(pos,spring(.92f,500f),label="pindah sel")
-                        val s=minOf(174.u,step-78.u)
-                        val animated=animateFloatAsState(if(target==item.pos && merge) 1.09f else 1f,spring(.92f,500f),label="gabung")
-                        Box(Modifier.offset { val p=destination.value;IntOffset(p.x.roundToInt(),p.y.roundToInt()) }.graphicsLayer {
-                            rotationZ=(shake?.value ?: 0f)*(if(item.pos%2==0) 1 else -1)
-                            alpha=if(item.pos==source) .24f else 1f
-                            scaleX=animated.value;scaleY=animated.value
-                        }) {
-                            if(item.widget) WidgetTile(activity,item,(174+(item.w-1)*250).u,step*(item.h-1)+s,power)
-                            else Box(Modifier.offset(x=(-30).u).width(234.u),contentAlignment=Alignment.TopCenter) {
-                                TileView(activity,item,s,true)
-                            }
-                        }
-                    }
+                displayed.filter { it.pos/capacity==index && it.pos<DOCK }.forEach { item ->
+                    key(item.ids,item.kind,item.host,if(item.widget) item.pos else 0) { Display(item) }
                 }
             }
         }
@@ -135,18 +247,17 @@ import kotlin.math.*
                 val progress=(pager.currentPage+pager.currentPageOffsetFraction-count+1).coerceIn(0f,1f)
                 translationY=if(edit) 0f else size.height*.26f*progress
             }) {
-            Box(Modifier.offset(34.u,dock).size(1012.u,290.u).glass(.417f,if(vm.style==Style.dark) .16f else .045f,elevation=9.dp))
-            vm.board.filter {it.pos>=DOCK}.forEach { item ->
-                val xy=coord(item.pos)
-                Box(Modifier.offset { IntOffset(xy.x.roundToInt(),xy.y.roundToInt()) }.graphicsLayer {
-                    alpha=if(item.pos==source) .2f else 1f
-                    rotationZ=shake?.value ?: 0f
-                }) { TileView(activity,item,174.u,false) }
-            }
-            if(!edit) Box(Modifier.offset(412.u,dock-161.u).size(256.u,148.u).clickable {
+            val dw=look[Knob.DockWidth].u
+            val dc=if(look[Knob.DockCorner]==42) .417f else look[Knob.DockCorner]/100f
+            Box(Modifier.offset((1080.u-dw)/2,dock).size(dw,dockHeight)
+                .graphicsLayer { alpha=look[Knob.DockAlpha]/100f }
+                .glass(dc,if(vm.style==Style.dark) .16f else .045f,elevation=9.dp,dockBlur=look[Knob.DockBlur])
+                .background(hue(look[Knob.DockHue]).copy(look[Knob.DockTint]/100f)))
+            displayed.filter {it.pos>=DOCK}.forEach { item -> key(item.ids) { Display(item) } }
+            if(!edit) Box(Modifier.offset(412.u,dock-161.u+look[Knob.Indicator].u).size(256.u,148.u).clickable {
                 vm.query="";vm.screen=Screen.Find
             },contentAlignment=Alignment.Center) {
-                Row(Modifier.height(80.u).width(if(dots) ((count+1)*29+50).coerceAtMost(240).u else 206.u)
+                Row(Modifier.animateContentSize().height(80.u).width(if(dots) ((count+1)*29+50).coerceAtMost(240).u else 206.u)
                     .glass(.5f,.31f,capsule=true,elevation=3.dp),horizontalArrangement=Arrangement.Center,
                     verticalAlignment=Alignment.CenterVertically) {
                     if(dots) repeat(minOf(count+1,7)) {
@@ -157,38 +268,23 @@ import kotlin.math.*
             }
         }
         if(edit && front) {
-            Box(Modifier.fillMaxWidth().height(dock+290.u).pointerInput(Unit) {
-                detectTapGestures { p ->
-                    val t=vm.board.find { latestHit(p) in it.cells() }
-                    if(t!=null)vm.options(t)
-                }
-            }.pointerInput(Unit) {
-                detectDragGestures(onDragStart={ p ->
-                    source=vm.board.find { latestHit(p) in it.cells() }?.pos ?: -1
-                    pointer=p
-                },onDragCancel={source=-1;target=-1},onDragEnd={
-                    if(source>=0) vm.save(rearrange(vm.board,source,target,merge))
-                    source=-1;target=-1
-                    if(pager.currentPage>=vm.pages) vm.page=vm.pages-1
-                }) { change,_->
-                    if(source>=0){change.consume();pointer=change.position;target=latestHit(pointer)}
-                }
-            })
-            if(target>=0 && source>=0) {
+            if(target>=0 && drag!=null && displayed!=vm.board) {
                 val p=coord(target)
-                Box(Modifier.offset { IntOffset(p.x.roundToInt(),p.y.roundToInt()) }
-                    .size(174.u).background(White.copy(.22f),iconCurve))
+                Box(Modifier.offset { p.pixels() }.size(delta(target)).background(White.copy(.22f),iconCurve))
             }
-            vm.board.find {it.pos==source}?.let { moving ->
-                Box(Modifier.offset {IntOffset((pointer.x-90*px).toInt(),(pointer.y-115*px).toInt())}
-                    .graphicsLayer { scaleX=1.08f;scaleY=1.08f }) {
-                    if(moving.widget) Box(Modifier.size(210.u,174.u).glass(),contentAlignment=Alignment.Center) { TextLine(moving.kind,34) }
-                    else TileView(activity,moving,174.u,false)
+            drop?.let { d ->
+                key(d) {
+                    val snap=remember { Animatable(d.start,Offset.VectorConverter) }
+                    LaunchedEffect(d) { snap.animateTo(d.end,Motion.settle()) }
+                    if(!d.item.widget) Box(Modifier.offset { snap.value.pixels() }) {
+                        TileView(activity,d.item,homeSize,false)
+                    }
                 }
             }
             Row(Modifier.offset(35.u,dock-161.u).size(1010.u,129.u).glass(.5f,.43f,true),
                 horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
                 Tool("＋ App"){vm.query="";vm.screen=Screen.Add}
+                Tool("Folder"){vm.editHomeFolder()}
                 Tool("Widget"){vm.screen=Screen.Widgets}
                 Tool("Sesuaikan"){vm.screen=Screen.Customize}
                 Tool("Selesai"){vm.close()}
@@ -196,28 +292,38 @@ import kotlin.math.*
         }
     }
 }
-@Composable fun TileView(activity:Activity,item:Tile,s:Dp,label:Boolean) {
+@Composable fun TileView(activity:Activity,item:Tile,s:Dp,label:Boolean,hold:(()->Unit)?=null) {
     val vm=LocalModel.current
     val app=vm.lookup[item.ids.firstOrNull()]
     if(!item.folder && app==null) return
     Column(Modifier.press(tap={
-        if(item.folder) {vm.selected=item.pos;vm.screen=Screen.Folder}
+        if(item.folder) {
+            if(it!=null) vm.folderOrigin=TransformOrigin(it.exactCenterX()/activity.window.decorView.width.coerceAtLeast(1),
+                it.exactCenterY()/activity.window.decorView.height.coerceAtLeast(1))
+            vm.selected=item.pos;vm.screen=Screen.Folder}
         else if(app!=null) vm.open(activity,app,it)
-    },hold={vm.editing=true}),horizontalAlignment=Alignment.CenterHorizontally) {
+    },hold=hold),horizontalAlignment=Alignment.CenterHorizontally) {
         if(item.folder) Box(Modifier.size(s).glass(.43f,.13f,elevation=3.dp)) {
+            val mini=remember(item.ids){ Animatable(if(vm.reduced) 1f else .83f) }
+            LaunchedEffect(mini){mini.animateTo(1f,Motion.edit)}
             item.ids.take(9).forEachIndexed { i,id ->
-                vm.lookup[id]?.let { entry -> Box(Modifier.offset(s*(.143f+.252f*(i%3)),s*(.143f+.252f*(i/3)))) { AppArt(entry,s*.21f) } }
+                vm.lookup[id]?.let { entry -> Box(Modifier.offset(s*(.143f+.252f*(i%3)),s*(.143f+.252f*(i/3))).graphicsLayer {scaleX=mini.value;scaleY=scaleX}) { AppArt(entry,s*.21f) } }
             }
         } else if(app!=null) AppArt(app,s)
-        if(label) {
+        if(label && vm.labels && !vm.large) {
             Spacer(Modifier.height(10.u))
-            TextLine(if(item.folder) item.title else app?.label.orEmpty(),34,500,
-                modifier=Modifier.width(234.u),centered=true,glow=true)
+            HomeLabel(if(item.folder) item.title else app?.label.orEmpty(),Modifier.width(234.u))
         }
     }
 }
+@Composable fun HomeLabel(text:String,modifier:Modifier) {
+    val vm=LocalModel.current
+    val color=(LocalScene.current?.homeText ?: HomeText.Default).label(vm.labelMode,vm.look[Knob.LabelHue])
+    TextLine(text,vm.look[Knob.Label],500,color,modifier,centered=true,glow=vm.shadow)
+}
+
 @Composable fun Tool(t:String,action:()->Unit) {
-    Box(Modifier.fillMaxHeight().clickable(onClick=action).padding(horizontal=28.u),contentAlignment=Alignment.Center) { TextLine(t,36,600) }
+    Box(Modifier.fillMaxHeight().clickable(onClick=action).padding(horizontal=12.u),contentAlignment=Alignment.Center) { TextLine(t,34,600) }
 }
 @Composable fun SearchSymbol(s:Dp) {
     Canvas(Modifier.size(s)) {

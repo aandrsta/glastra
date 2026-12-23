@@ -61,6 +61,7 @@ class GlobalBarService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         fun update(c: Context, o: BarOptions) {
             options = o
             prefs(c).edit {
+                putString("detail",o.detail.encode())
                 putBoolean("clock", o.clock)
                 putBoolean("wifi", o.wifi)
                 putBoolean("cell", o.cell)
@@ -79,6 +80,7 @@ class GlobalBarService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             allowed = Settings.canDrawOverlays(c)
             val p = prefs(c)
             options = BarOptions(
+                detail = Details.load(p.getString("detail",null)),
                 clock = p.getBoolean("clock", false), wifi = p.getBoolean("wifi", false),
                 cell = p.getBoolean("cell", false), percent = p.getBoolean("percent", true),
                 followHome = p.getBoolean("followHome", false),
@@ -126,8 +128,11 @@ class GlobalBarService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var view: ComposeView? = null
     private var drawing = false
     private var night by mutableStateOf(false)
-    private val effectiveInk get() = options.ink.forLaunch(launchInk)
-    private val useDarkInk get() = effectiveInk.darkInk(checkTheme ?: night)
+    private var detected by mutableStateOf<AppBarProfile?>(null)
+    private val geometry get() = detected?.geometry ?: adjustment
+    private val effectiveInk get() = options.ink.forLaunch(detected?.ink ?: launchInk)
+    private val backgroundDark get() = checkTheme ?: night
+    private val useDarkInk get() = effectiveInk.darkInk(backgroundDark)
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) detach() else refresh()
@@ -187,7 +192,7 @@ class GlobalBarService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             .getInsetsIgnoringVisibility(SystemInsets.Type.statusBars()).top
         val cutout = metrics.windowInsets.getInsetsIgnoringVisibility(SystemInsets.Type.displayCutout()).top
         val height = if (top > 0) top else (resources.displayMetrics.density * 24).toInt()
-        val frame = adjustment.applyTo(options).frame(metrics.bounds.width(), metrics.bounds.height(), height, cutout)
+        val frame = geometry.applyTo(options).frame(metrics.bounds.width(), metrics.bounds.height(), height, cutout)
         return LayoutParams(LayoutParams.MATCH_PARENT, frame.height, LayoutParams.TYPE_APPLICATION_OVERLAY,
             LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_NOT_FOCUSABLE or
                 LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
@@ -225,8 +230,17 @@ class GlobalBarService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     val visible = WindowInsets.areStatusBarsVisible
                     SideEffect { drawing = visible }
                     if (visible) {
+                        LaunchedEffect(Unit) {
+                            watchProfiles(this@GlobalBarService, prefs(this@GlobalBarService)) { profile ->
+                                if (detected != profile) {
+                                    val old = geometry
+                                    detected = profile
+                                    if (old != geometry && view != null) refresh()
+                                }
+                            }
+                        }
                         CompositionLocalProvider(LocalMoment provides if (options.showClock) minuteState() else 0L) {
-                            GlobalIndicators(adjustment.applyTo(options).copy(ink = effectiveInk), percent, Modifier.fillMaxSize(), checkTheme ?: night)
+                            GlobalIndicators(geometry.applyTo(options).copy(ink = effectiveInk), percent, Modifier.fillMaxSize(), backgroundDark)
                         }
                     }
                 }
@@ -241,6 +255,7 @@ class GlobalBarService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     private fun detach() {
+        detected = null
         val bar = view ?: return
         view = null
         registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
@@ -273,7 +288,7 @@ class GlobalBarService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         writer.println("GlassOS running=$running home=$homeVisible attached=${view != null} " +
             "indicators=$drawing height=${view?.height ?: 0} linked=${options.followHome} " +
             "clockInset=${options.clockInset} batteryInset=${options.batteryInset} color=${options.ink} " +
-            "systemHome=${options.systemHeightOnHome} size=${adjustment.applyTo(options).indicatorSize.percent} " +
+            "systemHome=${options.systemHeightOnHome} size=${geometry.applyTo(options).indicatorSize.percent} " +
             "y=${(view?.layoutParams as? LayoutParams)?.y ?: 0} " +
             "ink=${if (useDarkInk) "black" else "white"} percent=${options.showPercent(
                 getSharedPreferences("layout1", MODE_PRIVATE).getBoolean("percent", false))}")

@@ -94,6 +94,7 @@ private fun HomeActivity.openQuickStar() {
                     "Pilih GlassOS Astra di “Tampil di atas aplikasi lain”, lalu kembali ke sini untuk mengaktifkan bilah."
                     else "Mulai dengan baterai saja. Ikon asli Samsung tetap ada sampai kamu menyembunyikannya di QuickStar.")
                 Setting("Bilah per aplikasi", "${vm.appColors.count} khusus") { vm.screen = Screen.AppColors }
+                if (active) SmartSettings(activity)
             }
             Spacer(Modifier.height(28.u))
             Column(Modifier.clip(Curve(.08f)).background(ink.copy(.31f)).padding(horizontal = 12.u)) {
@@ -112,6 +113,7 @@ private fun HomeActivity.openQuickStar() {
                     Setting("Wi-Fi", options.wifi.mark()) { save(options.copy(wifi = !options.wifi)) }
                     Setting("Sinyal seluler", options.cell.mark()) { save(options.copy(cell = !options.cell)) }
                 }
+                DetailControls(options.detail) { save(options.copy(detail=it)) }
                 IndicatorControls(options, null) { next ->
                     save(next.applyTo(options).copy(homeHeight = false))
                 }
@@ -127,10 +129,12 @@ private fun HomeActivity.openQuickStar() {
                         }
                         TextLine(label, 37, 540, modifier = Modifier.weight(1f).clip(CircleShape)
                             .background(if (options.ink == choice) White.copy(.24f) else Color.Transparent)
-                            .clickable { save(options.copy(ink = choice)) }.padding(vertical = 20.u), centered = true)
+                        .clickable {
+                            save(options.copy(ink = choice))
+                        }.padding(vertical = 20.u), centered = true)
                     }
                 }
-                if (options.ink == BarInk.Auto) Note("Warna mengikuti tema HP. Garis tepi menjaga kontras saat latar aplikasi berbeda.")
+                if (options.ink == BarInk.Auto) Note("Warna mengikuti tema HP. Profil Putih atau Hitam per aplikasi tetap diutamakan.")
                 if (!options.followHome) Row(Modifier.padding(horizontal = 24.u, vertical = 16.u), verticalAlignment = Alignment.CenterVertically) {
                     TextLine("Jarak dari tepi", 40, 500, modifier = Modifier.weight(1f))
                     listOf(-1, 1).forEach { direction ->

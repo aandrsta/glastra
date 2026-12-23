@@ -45,7 +45,14 @@ val LocalLightweight = compositionLocalOf { false }
 private val iconWorker = Dispatchers.IO.limitedParallelism(2)
 val Int.u: Dp @Composable get() = LocalUnit.current * this
 
-class Scene(val image:Bitmap,val blur:Bitmap,val deep:Bitmap,val lightTop:Boolean,val bright:Boolean) {
+class Scene(val image:Bitmap,val blur:Bitmap,val deep:Bitmap) {
+    internal val homeText = HomeText.sample { x,y ->
+        Color(blur[(blur.width*x).toInt(),(blur.height*y).toInt()]).luminance()
+    }
+    fun darkAt(x:Float,y:Float):Boolean {
+        val p=blur[(blur.width*x).toInt().coerceIn(0,blur.width-1),(blur.height*y).toInt().coerceIn(0,blur.height-1)]
+        return darkInkOn(Color(p).luminance())
+    }
     val wallpaper = image.asImageBitmap()
     val blurred = deep.copy(Bitmap.Config.ARGB_8888,true).also {
         android.graphics.Canvas(it).drawColor(0x4d101a30)
@@ -77,23 +84,56 @@ private fun softened(source:Bitmap, radius:Int): Bitmap {
     repeat(3) { pass(a,b,w,h,1,w);pass(b,a,h,w,w,1) }
     return Bitmap.createBitmap(a,w,h,Bitmap.Config.ARGB_8888)
 }
-fun makeScene(app:Application, name:String, low:Boolean):Scene {
+fun loadBackdrop(app:Application,name:String):Bitmap {
+    if(name=="solid" || name=="gradient") return Bitmap.createBitmap(1,1,Bitmap.Config.ARGB_8888)
     val photo=if(name.startsWith("foto-")) BitmapFactory.decodeFile(File(app.filesDir,name).path) else null
-    val base=photo ?: BitmapFactory.decodeResource(app.resources,if(name=="dark") R.drawable.selat_malam else R.drawable.selat_siang)
-    val w=if(low) 144 else 270
-    val sm=Bitmap.createScaledBitmap(base,w,w*13/6,true)
-    val blur=softened(sm,if(low) 4 else 6)
-    val deep=softened(blur,if(low) 9 else 16)
-    fun luminance(x:Float,y:Float)=Color(deep.getPixel((deep.width*x).toInt(),(deep.height*y).toInt())).luminance()
-    val dim = photo!=null && (1..4).any { y->(1..4).any { x->luminance(x/5f,y/6f)>.45f } }
-    // Sample only GlassOS's own wallpaper, where the clock and radios will be drawn.
-    val light = listOf(.12f,.17f,.22f,.73f,.81f,.89f).map { x ->
-        val color = Color(sm[(sm.width*x).toInt(),(sm.height*.025f).toInt()])
-        if (dim) Color(color.red*.68f,color.green*.68f,color.blue*.68f).luminance() else color.luminance()
-    }.average().toFloat()
-    return Scene(base,blur,deep,darkInkOn(light),dim)
+    return photo ?: BitmapFactory.decodeResource(app.resources,if(name=="dark") R.drawable.selat_malam else R.drawable.selat_siang)
 }
 
+fun hue(deg:Int,sat:Int=65)=Color.hsv(deg.toFloat(),sat/100f,1f)
+
+fun makeScene(source:Bitmap,name:String,low:Boolean,look:Look,ratio:Float,preview:Boolean):Scene {
+    val w=if(low) 144 else 270
+    val h=(w/ratio).roundToInt()
+    val width=if(preview) w*2 else 1080
+    val height=(width/ratio).roundToInt()
+    val crop=crop(source.width,source.height,ratio,look)
+    val base=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+    val canvas=android.graphics.Canvas(base)
+    val paint=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    val light=look[Knob.Bright]/100f
+    val matrix=android.graphics.ColorMatrix().apply {
+        setSaturation(look[Knob.Saturation]/100f)
+        postConcat(android.graphics.ColorMatrix().apply { setScale(light,light,light,1f) })
+    }
+    paint.colorFilter=android.graphics.ColorMatrixColorFilter(matrix)
+    val tint=hue(look[Knob.Hue]).toArgb()
+    if(name=="solid" || name=="gradient") {
+        paint.color=tint
+        if(name=="gradient") paint.shader=android.graphics.LinearGradient(0f,0f,width.toFloat(),height.toFloat(),tint,
+            hue(look[Knob.EndHue]).toArgb(),Shader.TileMode.CLAMP)
+        canvas.drawPaint(paint)
+    } else {
+        canvas.drawColor(android.graphics.Color.BLACK)
+        canvas.drawBitmap(source,android.graphics.Rect(crop.x,crop.y,crop.x+crop.width,crop.y+crop.height),
+            android.graphics.Rect(0,0,width,height),paint)
+    }
+    canvas.drawColor(Color(tint).copy(alpha=look[Knob.Tint]/100f).toArgb())
+    canvas.drawColor(Color.Black.copy(alpha=look[Knob.Dim]/100f).toArgb())
+    if(look[Knob.Gradient]>0) {
+        paint.reset()
+        paint.shader=android.graphics.LinearGradient(0f,0f,0f,height.toFloat(),0,
+            Color.Black.copy(alpha=look[Knob.Gradient]/100f).toArgb(),Shader.TileMode.CLAMP)
+        canvas.drawPaint(paint)
+    }
+    val sm=Bitmap.createScaledBitmap(base,w,h,true)
+    val radius=look[Knob.Blur]
+    val image=if(radius>0) softened(sm,max(1,radius*w/1350)) else base
+    val blur=softened(if(radius>0) image else sm,if(low) 4 else 6)
+    val deep=softened(blur,if(low) 9 else 16)
+    image.prepareToDraw()
+    return Scene(image,blur,deep)
+}
 class Curve(val amount: Float=0.43f) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val w=size.width;val h=size.height;val r=min(w,h)*amount
@@ -132,11 +172,11 @@ half4 main(float2 p) {
 }
 """
 @Composable fun Modifier.glass(curve:Float=.36f, shade:Float=.12f, capsule:Boolean=false,
-                              high:Boolean=false, elevation:Dp=5.dp):Modifier {
+                              high:Boolean=false, elevation:Dp=5.dp, dockBlur:Int?=null):Modifier {
     val scene=LocalScene.current
     // Small repeated surfaces reuse cached blur without running a separate shader.
     val low=LocalLightweight.current || elevation<8.dp
-    val layer=if(high) scene?.deep else scene?.blur
+    val layer=if(high || (dockBlur ?: 0)>50) scene?.deep else if(dockBlur==0) scene?.image else scene?.blur
     val shape=remember(curve,capsule){if(capsule) CircleShape else Curve(curve)}
     val offset=remember { mutableStateOf(Offset.Zero) }
     val rootView=LocalView.current
@@ -189,6 +229,17 @@ half4 main(float2 p) {
                 if(effect==null) {
                     drawRect(White.copy(.16f)); drawRect(ink.copy(shade))
                 }
+                if(dockBlur!=null && scene!=null && dockBlur in 1..99 && dockBlur!=50) {
+                    val under=if(dockBlur<50) scene.image else scene.blur
+                    val mix=if(dockBlur<50) 1f-dockBlur/50f else (100-dockBlur)/50f
+                    val full=extent.value
+                    val dx=offset.value.x+full.width*.015f
+                    val dy=offset.value.y
+                    drawImage(under.asImageBitmap(),dstOffset=IntOffset(-dx.toInt(),-dy.toInt()),
+                        dstSize=IntSize((full.width*1.03f).toInt(),full.height),alpha=mix*.78f)
+                }
+                if(scene!=null && shade>=.22f && scene.darkAt((offset.value.x+size.width/2)/extent.value.width,
+                    (offset.value.y+size.height/2)/extent.value.height)) drawRect(ink.copy(.26f))
                 drawOutline(outline,rim,style=Stroke(min(1.4.dp.toPx(),size.minDimension*.035f)))
             }
         }
@@ -200,12 +251,23 @@ half4 main(float2 p) {
     BasicText(value,modifier,style=TextStyle(color=color,fontFamily=inter,fontSize=with(density) {
         (unit*sz).toSp()*fontScale.coerceIn(.85f,1.3f)
     },fontWeight=FontWeight(weight),textAlign=if(centered) TextAlign.Center else TextAlign.Start,
-        shadow=if(glow) Shadow(Color.Black.copy(alpha=.73f),Offset(0f,2f),8f) else null),
+        shadow=when {
+            !glow -> null
+            darkInkOn(color.luminance()) -> Shadow(Color.Black.copy(alpha=.78f),Offset(0f,2f),8f)
+            else -> Shadow(White.copy(alpha=.82f),Offset.Zero,7f)
+        }),
         maxLines=lines,overflow=TextOverflow.Ellipsis)
 }
 @Composable fun AppArt(e:Entry, size:Dp, style:Style=LocalModel.current.style) {
     val vm=LocalModel.current
-    val pack=vm.pack
+    if(style==Style.auto) {
+        AppArt(e,size,if(isSystemInDarkTheme()) Style.dark else Style.light)
+        return
+    }
+    val shape=remember(vm.look[Knob.Corner]) { Curve(vm.look[Knob.Corner]/100f) }
+    val file=vm.icons[e.pkg]
+    val tint=hue(vm.look[Knob.IconHue],vm.look[Knob.IconSat])
+    val pack=if(file!=null) "file:"+file else vm.pack
     val live=pack.isEmpty() && (e.art=="Kalender" || e.art=="Jam")
     val cached=remember(e.id,style,pack,vm.generation) { if(live) null else vm.art.cached(e,style,pack) }
     val bmp=if (cached!=null || live) cached else key(e.id,style,pack,vm.generation) {
@@ -213,16 +275,21 @@ half4 main(float2 p) {
     }
     val clear=style==Style.clear
     val known=e.art!=null && pack.isEmpty()
-    val modifier=Modifier.size(size).then(when {
+    val modifier=Modifier.size(size).clip(shape).then(when {
         clear && size>30.dp->Modifier.glass(.43f,.095f,elevation=2.dp)
         else -> Modifier.then(if(live) Modifier.clip(iconCurve) else Modifier)
             .then(if(style==Style.tinted || (style==Style.dark && (!known || live)))
                 Modifier.background(Color(0xff23242b),iconCurve) else Modifier)
     })
     Box(modifier,contentAlignment=Alignment.Center) {
-        if(live) LiveIcon(e.art!!,style) else bmp?.let {
+        if(live) LiveIcon(e.art!!,style,tint) else bmp?.let {
             val filter=when {
-                style==Style.tinted && known -> ColorFilter.tint(sky)
+                file!=null -> null
+                style==Style.tinted && known -> ColorFilter.tint(tint)
+                style==Style.tinted -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+                    .21f*tint.red,.72f*tint.red,.07f*tint.red,0f,12f,
+                    .21f*tint.green,.72f*tint.green,.07f*tint.green,0f,12f,
+                    .21f*tint.blue,.72f*tint.blue,.07f*tint.blue,0f,12f,0f,0f,0f,1f,0f)))
                 (clear || style==Style.tinted) && !known -> ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
                     .15f,.48f,.07f,0f,30f, .19f,.65f,.06f,0f,35f, .2f,.69f,.07f,0f,40f, 0f,0f,0f,.90f,0f)))
                 else -> null
@@ -242,6 +309,8 @@ private class Anchor {
 }
 
 @Composable fun Modifier.press(tap:(android.graphics.Rect?)->Unit, hold:(()->Unit)?=null):Modifier {
+    val reduced=LocalReduced.current
+    val haptic=LocalHapticFeedback.current
     val anchor=remember { Anchor() }
     val currentTap by rememberUpdatedState(tap)
     val currentHold by rememberUpdatedState(hold)
@@ -254,21 +323,22 @@ private class Anchor {
             compositingStrategy=CompositingStrategy.ModulateAlpha
             alpha=(1f-(1f-scale.value)*1.55f).coerceIn(.8f,1f)
         }
-        .pointerInput(hold!=null) {
+        .pointerInput(hold!=null,reduced) {
             var release: Job?=null
             detectTapGestures(
                 onPress={
                     release?.cancel()
                     val start=android.os.SystemClock.uptimeMillis()
                     // Show feedback on the down event, even for a tap shorter than one frame.
-                    scale.snapTo(.915f)
-                    val success=tryAwaitRelease()
+                    scale.snapTo(if(reduced) .985f else .972f)
+                    val down=scope.launch { if(!reduced) scale.animateTo(Motion.press,tween(64)) }
+                    val success=try { tryAwaitRelease() } finally { down.cancel() }
                     release=scope.launch {
                         if(success) delay((70L-(android.os.SystemClock.uptimeMillis()-start)).coerceAtLeast(0L))
-                        scale.animateTo(1f, spring(.76f,635f))
+                        scale.animateTo(1f, if(reduced) tween(70) else Motion.recover)
                     }
                 },
-                onLongPress=if(hold!=null) { _ -> currentHold?.invoke() } else null,
+                onLongPress=if(hold!=null) { _ -> haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); currentHold?.invoke() } else null,
                 onTap={ currentTap(anchor.bounds()) }
             )
         }

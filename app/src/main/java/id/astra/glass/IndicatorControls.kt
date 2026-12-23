@@ -15,7 +15,7 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import kotlin.math.roundToInt
 
-@Composable private fun StepSlider(label:String, value:Int, range:IntRange, suffix:String, change:(Int)->Unit) {
+@Composable internal fun StepSlider(label:String, value:Int, range:IntRange, suffix:String, change:(Int)->Unit) {
     val callback by rememberUpdatedState(change)
     val span = range.last - range.first
     val radius = with(LocalDensity.current) { 29.u.toPx() }

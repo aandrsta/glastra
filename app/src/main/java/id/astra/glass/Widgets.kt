@@ -1,6 +1,11 @@
 package com.dimsseung.glasstra
 
-import android.appwidget.AppWidgetManager
+import android.graphics.BitmapFactory
+import androidx.compose.ui.platform.LocalDensity
+import android.graphics.Bitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.util.SizeF
 import androidx.compose.foundation.*
@@ -19,11 +24,36 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.*
 
+const val PHOTO = "Galeri Foto"
+const val DAERI_PACKAGE = "com.dimsseung.daeri"
+
+@Composable private fun PhotoTile(activity: HomeActivity,item:Tile) {
+    val bound=with(LocalDensity.current) { maxOf(item.w,item.h)*260.u.toPx() }.toInt().coerceAtLeast(256)
+    val image by produceState<Bitmap?>(null,item.photo,bound) {
+        value=withContext(Dispatchers.IO) {
+            runCatching {
+                val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                activity.openFileInput(item.photo).use { BitmapFactory.decodeStream(it,null,options) }
+                options.inJustDecodeBounds=false
+                while(maxOf(options.outWidth,options.outHeight)/2/options.inSampleSize.coerceAtLeast(1) >= bound)
+                    options.inSampleSize=options.inSampleSize.coerceAtLeast(1)*2
+                activity.openFileInput(item.photo).use { BitmapFactory.decodeStream(it,null,options) }
+            }.getOrNull()
+        }
+    }
+    Box(Modifier.fillMaxSize().clip(Curve(.19f)).clickable {activity.vm.options(item)},
+        contentAlignment=Alignment.Center) {
+        if(image==null) TextLine("Galeri Foto",36)
+        else Image(image!!.asImageBitmap(),"Foto pilihan",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+    }
+}
+
 @Composable fun WidgetTile(activity:HomeActivity,item:Tile,w:Dp,h:Dp,power:Power) {
     val vm=LocalModel.current
     val info=remember(item.host,vm.generation) { if(item.host>=0) activity.widgets.getAppWidgetInfo(item.host) else null }
     Box(Modifier.size(w,h).glass(.19f,.32f),contentAlignment=Alignment.Center) {
-        if(item.host>=0) {
+        if(item.kind==PHOTO) PhotoTile(activity,item)
+        else if(item.host>=0) {
             if(info!=null) AndroidView(factory={context->
                 vm.host.createView(context,item.host,info)
             },modifier=Modifier.fillMaxSize().clip(Curve(.19f)),update={

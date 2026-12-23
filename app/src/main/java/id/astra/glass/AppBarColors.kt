@@ -45,6 +45,7 @@ class AppBarColors(private val prefs: SharedPreferences) {
         if (geometry(pkg) == shape) return
         if (shape == BarAdjustment()) shapes.remove(pkg) else shapes[pkg] = shape
         prefs.edit {
+            if(shape.detail.values.isEmpty()) remove("detail:$pkg") else putString("detail:$pkg",shape.detail.encode())
             if (shape.size == null) remove("size:$pkg") else putInt("size:$pkg", shape.size)
             if (shape.shift == null) remove("shift:$pkg") else putInt("shift:$pkg", shape.shift)
         }
@@ -52,9 +53,9 @@ class AppBarColors(private val prefs: SharedPreferences) {
 
     init {
         val values = prefs.all
-        values.keys.filter { it.startsWith("size:") || it.startsWith("shift:") }.forEach {
+        values.keys.filter { it.startsWith("size:") || it.startsWith("shift:") || it.startsWith("detail:") }.forEach {
             val pkg = it.substringAfter(':')
-            shapes[pkg] = BarAdjustment(values["size:$pkg"] as? Int, values["shift:$pkg"] as? Int)
+            shapes[pkg] = BarAdjustment(values["size:$pkg"] as? Int, values["shift:$pkg"] as? Int,Details.load(values["detail:$pkg"] as? String))
         }
         choices.putAll(savedAppColors(values))
         val legacy = values.keys.filter { it.startsWith(OLD) }
@@ -175,6 +176,7 @@ internal fun colorEntries(entries: List<Entry>, query: String): List<Entry> {
                     val options = shape.applyTo(base).copy(ink=base.ink.forLaunch(vm.appColors[entry.pkg]))
                     IndicatorPreview(options)
                     Spacer(Modifier.height(20.u))
+                    DetailControls(options.detail,shape.detail) {vm.appColors.adjust(entry.pkg,shape.copy(detail=it))}
                     IndicatorControls(options, shape) { vm.appColors.adjust(entry.pkg, it) }
                 }
                 Box(Modifier.fillMaxWidth().height(1.u).background(White.copy(.16f)))

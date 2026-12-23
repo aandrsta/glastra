@@ -72,7 +72,7 @@ class BarCheckActivity : ComponentActivity() {
                             .background(Color(0xff0667da), CircleShape).clickable { finish() }
                             .padding(vertical = 40.u), centered = true)
                         Spacer(Modifier.height(48.u))
-                        TextLine("Warna otomatis mengikuti latar uji di sini. Di aplikasi lain, warna mengikuti tema HP.",
+                        TextLine("Di sini warna mengikuti latar uji. Di aplikasi lain, warna mengikuti profil aplikasi atau tema HP.",
                             34, 440, fg.copy(.68f), centered = true, lines = 4)
                     }
                 }

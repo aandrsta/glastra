@@ -54,31 +54,15 @@ private val artwork = buildMap {
     add("Buku","com.google.android.apps.books")
     add("Dompet","com.google.android.apps.walletnfcrel")
 }
-private fun group(art: String?, category: Int): String = when {
-    art in tools || art in listOf("File","Pengaturan","Jam","Play Store") -> "Utilitas"
-    art in listOf("Telepon","Pesan","Instagram","WhatsApp","Telegram") -> "Sosial"
-    art in listOf("Kamera","Galeri") -> "Kreativitas"
-    art in listOf("Musik","YouTube","Spotify","Buku") -> "Hiburan"
-    art in listOf("Peta","Cuaca","Kesehatan") -> "Informasi"
-    art != null -> "Produktivitas"
-    else -> when(category) {
-        ApplicationInfo.CATEGORY_GAME -> "Game"
-        ApplicationInfo.CATEGORY_SOCIAL -> "Sosial"
-        ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO -> "Hiburan"
-        ApplicationInfo.CATEGORY_IMAGE -> "Kreativitas"
-        ApplicationInfo.CATEGORY_MAPS, ApplicationInfo.CATEGORY_NEWS -> "Informasi"
-        ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Produktivitas"
-        else -> "Lainnya"
-    }
-}
 fun Context.queryApps(): List<Entry> {
     val pm = packageManager
+    val hints=pm.appHints()
     val launch = getSystemService(LauncherApps::class.java)
     return launch.getActivityList(null,Process.myUserHandle()).filter { it.componentName.packageName != packageName }
         .mapNotNull { app -> runCatching {
             val key=app.componentName
             val art=artwork[key.packageName]
-            Entry(key.flattenToString(),app.label.toString(),group(art,app.applicationInfo.category),art,
+            Entry(key.flattenToString(),app.label.toString(),classify(key.packageName,app.label.toString(),art,app.applicationInfo.category,hints[key.packageName]),art,
                 runCatching { pm.getPackageInfo(key.packageName,PackageManager.PackageInfoFlags.of(0)).firstInstallTime }.getOrDefault(0L))
         }.getOrNull() }.distinctBy { it.id }.sortedBy { it.label.lowercase() }
 }
@@ -145,6 +129,14 @@ class Artwork(private val app: Application) {
     @Synchronized fun icon(e: Entry, style: Style, pack: String): Bitmap? {
         val key = "${e.id}:$style:$pack"
         cache.get(key)?.let { return it }
+        if(pack.startsWith("file:")) {
+            val photo=BitmapFactory.decodeFile(java.io.File(app.filesDir,pack.removePrefix("file:")).path)
+            if(photo!=null) {
+                val side=minOf(photo.width,photo.height)
+                val square=Bitmap.createBitmap(photo,(photo.width-side)/2,(photo.height-side)/2,side,side)
+                return Bitmap.createScaledBitmap(square,192,192,true).also { cache.put(key,it) }
+            }
+        }
         val custom=runCatching { packed(pack,e.id) }.getOrNull()
         val mode=if(style==Style.tinted) Style.clear else style
         val art = if(custom==null && e.art!=null) runCatching {

@@ -15,11 +15,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.*
 
-@Composable fun LiveIcon(name:String,style:Style) {
+@Composable fun LiveIcon(name:String,style:Style,tint:Color) {
     val today=Instant.ofEpochMilli(LocalMoment.current).atZone(ZoneId.systemDefault())
     val day=today.format(DateTimeFormatter.ofPattern("EEEE",Locale.forLanguageTag("id-ID"))).uppercase()
     val light=style==Style.light
-    val text=if(light)Color(0xff12141f) else if(style==Style.tinted)sky else White
+    val text=if(light)Color(0xff12141f) else if(style==Style.tinted)tint else White
     val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign=Paint.Align.CENTER } }
     Canvas(Modifier.fillMaxSize()) {
         scale(size.width/100f,size.height/100f,Offset.Zero) {

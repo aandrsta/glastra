@@ -13,7 +13,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import org.json.JSONObject
-import java.io.File
 import java.time.*
 import kotlin.math.*
 
@@ -26,23 +25,92 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
     var entries by mutableStateOf(emptyList<Entry>())
     var lookup by mutableStateOf(emptyMap<String,Entry>())
     var generation by mutableIntStateOf(0)
-    var board by mutableStateOf(runCatching { decode(prefs.getString("board","[]")!!) }.getOrDefault(emptyList()))
+    var grid by mutableStateOf(Grid(prefs.getInt("columns",4),prefs.getInt("rows",6),prefs.getInt("slots",4)))
+        private set
+    private val restored = runCatching { decode(prefs.getString("board","[]")!!,grid) }
+    var board by mutableStateOf(restored.getOrDefault(emptyList()))
         private set
     var ready by mutableStateOf(false)
+    var overrides by mutableStateOf(prefs.all.filterKeys {it.startsWith("group:")}
+        .mapKeys { it.key.substringAfter(':') }.mapValues { it.value.toString() })
+    var counts by mutableStateOf(prefs.all.filterKeys {it.startsWith("count:")}
+        .mapKeys { it.key.substringAfter(':') }.mapValues { it.value as? Int ?: 0 })
+    var correction by mutableStateOf<Entry?>(null)
+    var previous=Screen.Home
+    fun correct(e:Entry) {
+        previous=screen
+        menu=null
+        correction=e
+        screen=Screen.CategoryEdit
+    }
+    fun classifyAs(e:Entry,choice:String?) {
+        overrides=if(choice==null) overrides-e.pkg else overrides+(e.pkg to choice)
+        prefs.edit().putString("group:"+e.pkg,choice).apply()
+        screen=previous
+    }
     var recent by mutableStateOf(prefs.getString("recent","")!!.split('|').filter(String::isNotBlank))
     var style by mutableStateOf(Style.valueOf(prefs.getString("style","light")!!))
     var pack by mutableStateOf(prefs.getString("pack","")!!)
+    var look by mutableStateOf(Look.parse(prefs.getString("look",null)))
+    var labels by mutableStateOf(prefs.getBoolean("labels",true))
+    var shadow by mutableStateOf(prefs.getBoolean("shadow",true))
+    var large by mutableStateOf(prefs.getBoolean("large",false))
+    var labelMode by mutableIntStateOf(prefs.getInt("labelMode",0))
+    var section by mutableIntStateOf(0)
+    var iconTarget:String?=null
+    var icons by mutableStateOf(prefs.all.filterKeys {it.startsWith("icon:")}
+        .mapKeys { it.key.substringAfter(':') }.mapValues { it.value.toString() })
+    fun customIcon(pkg:String,file:String?) {
+        icons=if(file==null) icons-pkg else icons+(pkg to file)
+        prefs.edit().putString("icon:"+pkg,file).apply()
+    }
     var wall by mutableStateOf(prefs.getString("wall","auto")!!)
+    var homeDetail by mutableStateOf(Details.load(prefs.getString("homeDetail",null)))
+    var homeShift by mutableIntStateOf(prefs.getInt("homeShift",0))
     var customBar by mutableStateOf(prefs.getBoolean("customBar",true))
     var percent by mutableStateOf(prefs.getBoolean("percent",false))
     // Limit blur cost independently of the motion system. Keep explicit user choices.
+    var reduced by mutableStateOf(prefs.getBoolean("reduceMotion",false))
+    var pull by mutableFloatStateOf(0f)
     var lite by mutableStateOf(prefs.getBoolean("lite",Build.MODEL.startsWith("SM-A155")))
+    var restartCount by mutableIntStateOf(0)
+        private set
     var page by mutableIntStateOf(0)
     var screen by mutableStateOf(Screen.Home)
     var editing by mutableStateOf(false)
+    var deckLeft=0f
+    var deckUnit=1f
+    var armed by mutableStateOf<Pickup?>(null)
+    var menu by mutableStateOf<Pickup?>(null)
+    var drag by mutableStateOf<DragSession?>(null)
+    var pickAt:((androidx.compose.ui.geometry.Offset)->Pickup?)?=null
+    var moveDrag:((DragSession)->Unit)?=null
+    var finishDrag:((DragSession)->Unit)?=null
+    var folderOrigin by mutableStateOf(androidx.compose.ui.graphics.TransformOrigin.Center)
+    var folderPage by mutableIntStateOf(0)
     var selected by mutableIntStateOf(-1)
+    var shelves by mutableStateOf(decodeShelves(prefs.getString("shelves",null)))
+        private set
+    var shelfIndex by mutableIntStateOf(-1)
     var group by mutableStateOf("")
+    fun saveShelves(next:List<Shelf>) {
+        shelves=next
+        prefs.edit().putString("shelves",encodeShelves(next)).apply()
+    }
+    fun editShelf(index:Int) {
+        shelfIndex=index
+        screen=Screen.ShelfEdit
+    }
+    fun editHomeFolder(anchor:Tile?=null) {
+        menu=null
+        selected=anchor?.pos ?: -1
+        screen=Screen.HomeFolderEdit
+    }
     var query by mutableStateOf("")
+    var photoWidth by mutableIntStateOf(2)
+    var photoHeight by mutableIntStateOf(2)
+    var importingPhoto by mutableStateOf(false)
+        private set
     var requestedSize by mutableIntStateOf(0)
     var scene by mutableStateOf<Scene?>(null)
     var launchOrigin by mutableStateOf<Rect?>(null)
@@ -57,7 +125,7 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
             else launchOrigin = null
         }
     }
-    val pages by derivedStateOf { 1 + (board.maxOfOrNull { if (it.pos < DOCK) it.pos / PAGE else 0 } ?: 0) }
+    val pages by derivedStateOf { 1 + (board.maxOfOrNull { if (it.pos < DOCK) it.pos / grid.capacity else 0 } ?: 0) }
     private var refreshJob: Job? = null
     private val callback = object : LauncherApps.Callback() {
         override fun onPackageAdded(p:String,u:UserHandle) = refresh()
@@ -70,6 +138,7 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
         override fun onPackagesUnavailable(p:Array<out String>,u:UserHandle,r:Boolean) = refresh()
     }
     init {
+        if(restored.isFailure) toast("Tata letak tidak valid. Data lama dipertahankan.")
         launcher.registerCallback(callback,Handler(Looper.getMainLooper()))
         refresh()
     }
@@ -79,7 +148,7 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
         appColors.adjust(pkg, BarAdjustment())
         save(board.mapNotNull { t ->
             val ids=t.ids.filterNot { it.startsWith("$pkg/") }
-            if(ids.isEmpty() && !t.widget) null else t.copy(ids=ids)
+            if(ids == t.ids) t else t.withMembers(ids)
         })
     }
     fun refresh() {
@@ -102,40 +171,85 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
         }
     }
     override fun onCleared() { launcher.unregisterCallback(callback) }
-    fun save(next: List<Tile>) {
+    fun save(next: List<Tile>, dimensions: Grid = grid) {
+        if(restored.isFailure || !validBoard(next,dimensions)) {
+            toast("Perubahan tata letak dibatalkan")
+            return
+        }
+        val edit=prefs.edit()
+        if (!prefs.contains("before040") && prefs.contains("board"))
+            edit.putString("before040",prefs.getString("board",null))
+        edit.putString("board",encode(next)).putInt("columns",dimensions.columns)
+            .putInt("rows",dimensions.rows).putInt("slots",dimensions.slots).apply()
+        grid=dimensions
         board=next
-        prefs.edit().putString("board",encode(next)).apply()
+    }
+    fun changeGrid(dimensions:Grid) {
+        runCatching { migrate(board,grid,dimensions) }.onSuccess {
+            save(it,dimensions)
+            page=page.coerceAtMost(pages-1)
+        }.onFailure { toast("Perkecil widget sebelum mengurangi ukuran grid") }
     }
     fun preferences() {
-        prefs.edit().putString("style",style.name).putString("pack",pack).putString("wall",wall)
-            .putBoolean("customBar",customBar).putBoolean("percent",percent).putBoolean("lite",lite).apply()
+        prefs.edit().putString("look",look.encode()).putBoolean("labels",labels)
+            .putBoolean("shadow",shadow).putBoolean("large",large).putInt("labelMode",labelMode)
+            .putString("style",style.name).putString("pack",pack).putString("wall",wall)
+            .putString("homeDetail",homeDetail.encode()).putInt("homeShift",homeShift)
+            .putBoolean("customBar",customBar).putBoolean("percent",percent).putBoolean("reduceMotion",reduced).putBoolean("lite",lite).apply()
     }
     fun rememberRecent(ids: List<String>) {
+        if(ids.isEmpty()) {
+            val editor=prefs.edit()
+            counts.keys.forEach { editor.remove("count:"+it) }
+            editor.apply()
+            counts=emptyMap()
+        }
         recent=ids.take(12)
         prefs.edit().putString("recent",recent.joinToString("|")).apply()
     }
     fun open(activity: Activity, e: Entry, bounds: Rect?) {
-        val opts=bounds?.let { ActivityOptions.makeScaleUpAnimation(activity.window.decorView,it.left,it.top,it.width(),it.height()).toBundle() }
+        val opts=bounds?.takeUnless { reduced }?.let { ActivityOptions.makeScaleUpAnimation(activity.window.decorView,it.left,it.top,it.width(),it.height()).toBundle() }
         runCatching { launcher.startMainActivity(e.component,android.os.Process.myUserHandle(),bounds,opts) }
             .onSuccess {
                 GlobalBarService.launched(appColors[e.pkg], appColors.geometry(e.pkg))
                 launchOrigin=bounds
                 lastHome=SystemClock.elapsedRealtime()
+                val count=(counts[e.id] ?: 0)+1
+                counts=counts+(e.id to count)
+                prefs.edit().putInt("count:"+e.id,count).apply()
                 rememberRecent(listOf(e.id)+recent.filterNot { it==e.id })
                 if(screen in listOf(Screen.Find,Screen.Alphabet)) close()
             }.onFailure { toast("Aplikasi tidak dapat dibuka");refresh() }
     }
     // Retain the folder key through its exit transition. A new selection replaces it.
-    fun close() { screen=Screen.Home;query="";editing=false }
+    fun close() { menu=null;drag=null;armed=null;screen=Screen.Home;query="";editing=false }
+    fun restartHome() {
+        close()
+        page=0
+        pull=0f
+        selected=-1
+        folderPage=0
+        group=""
+        correction=null
+        launchOrigin=null
+        away=false
+        homeArrival=0
+        restartCount++
+        refresh()
+    }
     fun back() {
+        if(menu!=null || drag!=null) { menu=null;drag=null;armed=null;return }
         query=""
         when (screen) {
+            Screen.CategoryEdit -> screen=previous
             Screen.Home -> if(editing) editing=false else page=0
             Screen.Alphabet,Screen.Category -> screen=Screen.Home
-            Screen.Packs, Screen.GlobalBar -> screen=Screen.Customize
+            Screen.Personalize, Screen.Packs, Screen.GlobalBar -> screen=Screen.Customize
             Screen.AppColors -> screen=Screen.GlobalBar
             Screen.Library -> {page=pages-1;close()}
-            Screen.Options,Screen.Widgets,Screen.Add -> {screen=Screen.Home; editing=true}
+            Screen.ShelfEdit -> screen=Screen.Shelves
+            Screen.Shelves -> screen=Screen.Home
+            Screen.HomeFolderEdit,Screen.Options,Screen.Widgets,Screen.Add -> {screen=Screen.Home; editing=true}
             else -> close()
         }
     }
@@ -143,18 +257,19 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
     fun delete(t: Tile) {
         if(t.host>=0) runCatching { host.deleteAppWidgetId(t.host) }
         save(board-t)
+        if(t.kind==PHOTO && t !in board) discardPhoto(t.photo)
         page=min(page,pages-1)
     }
     fun addTile(tile: Tile) {
-        val next = vacancy(tile,board,page)
+        val next = vacancy(tile,board,page.coerceAtMost(pages-1),grid)
         save(board+next)
-        page=next.pos/PAGE
+        page=next.pos/grid.capacity
         screen=Screen.Home; editing=true
     }
     fun addApp(e: Entry) {
         val current = board.find { e.id in it.ids }
         if(current!=null) {
-            if(current.pos<DOCK) page=current.pos/PAGE
+            if(current.pos<DOCK) page=current.pos/grid.capacity
             toast("Aplikasi sudah ada di Beranda")
             close()
         } else { query=""; addTile(Tile(0,listOf(e.id))) }
@@ -162,8 +277,8 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
     fun resize(t:Tile, w:Int,h:Int) {
         val next=t.copy(w=w,h=h)
         val others=board-t
-        val target=if(fits(next,others)) next else vacancy(next,others,page)
-        save(others+target);page=target.pos/PAGE;back()
+        val target=if(fits(next,others,grid)) next else vacancy(next,others,page,grid)
+        save(others+target);page=target.pos/grid.capacity;back()
     }
     fun addWidget(kind: String, id:Int = -1) {
         val (w,h) = spans[requestedSize]
@@ -171,25 +286,58 @@ class HomeState(val app: Application) : AndroidViewModel(app) {
     }
     fun extract(t:Tile,id:String) {
         val rest=t.ids-id
-        val next=if(rest.isEmpty()) board-t else board-t+t.copy(ids=rest)
-        val item=vacancy(Tile(0,listOf(id)),next,page)
-        save(next+item);page=item.pos/PAGE;screen=Screen.Home;editing=true
+        val next=board-t+listOfNotNull(t.withMembers(rest))
+        val item=vacancy(Tile(0,listOf(id)),next,page,grid)
+        save(next+item);page=item.pos/grid.capacity;screen=Screen.Home;editing=true
     }
-    fun importWall(uri: Uri) {
+    private fun discardPhoto(name:String) {
+        if(board.none { it.photo==name } && name.startsWith("widget-") && '/' !in name) {
+            viewModelScope.launch(Dispatchers.IO) { app.deleteFile(name) }
+        }
+    }
+    fun importWidgetPhoto(uri:Uri,previous:String?) {
+        if(importingPhoto) return
+        importingPhoto=true
+        val width=photoWidth
+        val height=photoHeight
         viewModelScope.launch {
-            val ok=withContext(Dispatchers.IO) { runCatching {
-                val bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(app.contentResolver,uri)) { dec,info,_ ->
-                    val f=min(1.0,2800.0/max(info.size.width,info.size.height))
-                    dec.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
-                    dec.setTargetSize(max(1,(info.size.width*f).roundToInt()),max(1,(info.size.height*f).roundToInt()))
+            try {
+                val name=withContext(Dispatchers.IO) { readPhoto(uri,1600,"widget-") }
+                    ?: return@launch toast("Foto tidak bisa dibaca")
+                if(previous!=null) {
+                    val tile=board.find { it.kind==PHOTO && it.photo==previous }
+                    if(tile!=null) {
+                        save(board-tile+tile.copy(photo=name))
+                        discardPhoto(previous)
+                        back()
+                    }
+                } else {
+                    addTile(Tile(0,kind=PHOTO,photo=name,w=width.coerceIn(1,grid.columns),h=height.coerceIn(1,grid.rows)))
                 }
-                val name="foto-${System.currentTimeMillis()}.jpg"
-                File(app.filesDir,name).outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG,95,it)) }
-                name
-            }.getOrNull() }
+                if(board.none { it.photo==name }) discardPhoto(name)
+            } finally { importingPhoto=false }
+        }
+    }
+    private fun readPhoto(uri:Uri,limit:Int,prefix:String):String? {
+        val name=prefix+java.util.UUID.randomUUID().toString()+".jpg"
+        return runCatching {
+            val bitmap=ImageDecoder.decodeBitmap(ImageDecoder.createSource(app.contentResolver,uri)) { dec,info,_ ->
+                val f=min(1.0,limit.toDouble()/max(info.size.width,info.size.height))
+                dec.allocator=ImageDecoder.ALLOCATOR_SOFTWARE
+                dec.setTargetSize(max(1,(info.size.width*f).roundToInt()),max(1,(info.size.height*f).roundToInt()))
+            }
+            app.openFileOutput(name,Context.MODE_PRIVATE).use { check(bitmap.compress(Bitmap.CompressFormat.JPEG,95,it)) }
+            name
+        }.onFailure { app.deleteFile(name) }.getOrNull()
+    }
+    fun importWall(uri: Uri, target:String?=null) {
+        viewModelScope.launch {
+            val ok=withContext(Dispatchers.IO) {
+                if(target==null) readPhoto(uri,2800,"foto-") else readPhoto(uri,512,"ikon-")
+            }
             if(ok!=null) {
-                wall=ok;preferences()
-                app.filesDir.listFiles()?.filter { it.name.startsWith("foto-") && it.name!=ok }?.forEach { it.delete() }
+                if(target!=null) customIcon(target,ok)
+                else { wall=ok; preferences() }
             } else toast("Foto tidak bisa dibaca")
         }
     }

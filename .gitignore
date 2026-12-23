@@ -1,6 +1,7 @@
 design/studio/node_modules/
 .riset/
 GlassOS-Astra-visual-*.zip
+glasstra-visual-*.zip
 /.gradle/
 /.kotlin/
 /.idea/
@@ -14,3 +15,4 @@ signing.properties
 /.agent/
 Catatan-**.md
 README.md
+!/README.md

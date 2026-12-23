@@ -19,10 +19,11 @@ data class IndicatorSize private constructor(val percent: Int) {
     }
 }
 
-data class BarAdjustment(val size: Int? = null, val shift: Int? = null) {
+data class BarAdjustment(val size: Int? = null, val shift: Int? = null, val detail: Details = Details()) {
     fun applyTo(base: BarOptions) = base.copy(
         indicatorSize = size?.let { IndicatorSize.fromPercent(it) } ?: base.indicatorSize,
-        shift = shift ?: base.shift
+        shift = shift ?: base.shift,
+        detail = Details(base.detail.values+detail.values)
     )
 }
 
@@ -32,7 +33,7 @@ fun BarOptions.frame(width: Int, height: Int, status: Int, cutout: Int): BarFram
     val unit = width / 1080f
     val offset = shift?.let { (it.coerceIn(-20, 68) * unit).roundToInt() }
         ?: barOffset(width, height, status, cutout, homeHeight)
-    val minimum = kotlin.math.ceil(32 * unit * indicatorSize.percent / 100f).toInt()
+    val minimum = kotlin.math.ceil(32 * unit * indicatorSize.percent / 100f * detail.maxScale).toInt()
     val half = maxOf(minimum, status / 2 + minOf(offset, 0))
     return BarFrame(maxOf(0, status / 2 + offset - half), half * 2)
 }
@@ -63,7 +64,8 @@ data class BarOptions(
     val homeHeight: Boolean = false,
     val systemHeightOnHome: Boolean = false,
     val indicatorSize: IndicatorSize = IndicatorSize.Compact,
-    val shift: Int? = null
+    val shift: Int? = null,
+    val detail: Details = Details()
 ) {
     companion object {
         const val HOME_CLOCK = 122
@@ -89,7 +91,9 @@ data class BarOptions(
         bars = radio.bars.takeIf { cell },
         wifi = radio.wifi.takeIf { wifi },
         mobile = cell && radio.mobile,
-        airplane = cell && radio.airplane
+        airplane = cell && radio.airplane,
+        type = if(cell) radio.type else 0, override = if(cell) radio.override else 0,
+        unavailable = cell && radio.unavailable
     )
 }
 
